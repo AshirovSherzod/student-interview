@@ -25,11 +25,10 @@ test('Teacher can create records, grade, resume, correct, finish and present the
   await page.locator('dialog button[type="submit"]').click();
   await expect(page.locator('.student-row')).toHaveCount(3);
   await page.locator('.sidebar a[href="#questions"]').click();
-  for (const text of ['let va const o‘rtasidagi farq nima?', 'Array nima?']) {
-    await page.getByRole('button', { name: 'Savol qo‘shish', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Savol matni', exact: true }).fill(text);
-    await page.locator('dialog button[type="submit"]').click();
-  }
+  await page.locator('.question-editor-input').first().fill('let va const o‘rtasidagi farq nima?');
+  await page.getByRole('button', { name: 'Yana savol qo‘shish', exact: true }).click();
+  await page.locator('.question-editor-input').last().fill('Array nima?');
+  await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
   await page.locator('.sidebar a[href="#interviews"]').click();
   await page.getByRole('button', { name: 'Yangi interview', exact: true }).click();
   await page.getByLabel('Interview nomi', { exact: true }).fill('Noyabr interview');
@@ -69,11 +68,9 @@ test('Question edits and archives preserve historical interview snapshots', asyn
   const d = fixture(); const i = createInterview(d, { groupId: 'g', title: 'Snapshot', month: '2026-11', questionIds: ['q1', 'q2'] });
   await seed(page, d);
   await page.goto('/#questions');
-  await page.getByRole('button', { name: 'Savolni tahrirlash', exact: true }).first().click();
-  await page.getByRole('textbox', { name: 'Savol matni', exact: true }).fill('O‘zgartirilgan savol');
-  await page.locator('dialog button[type="submit"]').click();
-  await page.getByRole('button', { name: 'Savolni o‘chirish', exact: true }).last().click();
-  await page.getByRole('button', { name: 'O‘chirish', exact: true }).click();
+  await page.locator('.question-editor-input').first().fill('O‘zgartirilgan savol');
+  await page.getByRole('button', { name: 'Savolni olib tashlash', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
   await page.goto('/#group/g');
   await page.getByRole('button', { name: 'Guruh nomini tahrirlash' }).click();
   await page.getByLabel('Guruh nomi', { exact: true }).fill('Yangi nom');
@@ -146,4 +143,79 @@ test('Final results are read-only and all-absent interviews have no ranked rows'
   await seed(page, d); await page.goto(`/#results/${i.id}`);
   await expect(page.getByRole('heading', { name: 'Bu interviewda hech kim qatnashmadi' })).toBeVisible();
   await expect(page.locator('.results-table')).toHaveCount(0);
+});
+
+test('Twenty questions can be composed, duplicated and saved together without opening a modal', async ({ page }) => {
+  const d = fixture(); d.questions = []; await seed(page, d); await page.goto('/#questions');
+  for (let n = 1; n <= 20; n++) {
+    await page.locator('.question-editor-input').last().fill(`${n}-savol: JavaScript misolini tushuntiring.`);
+    if (n < 20) await page.locator('.question-editor-input').last().press('Control+Enter');
+  }
+  await expect(page.locator('.question-editor-card')).toHaveCount(20);
+  await expect(page.locator('dialog')).toHaveCount(0);
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).questions.length, key)).toBe(0);
+  await page.getByRole('button', { name: 'Yana savol qo‘shish', exact: true }).click();
+  await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
+  await expect(page.locator('.question-editor-card')).toHaveCount(20);
+  await expect(page.locator('#builder-status')).toHaveText('Barcha savollar saqlangan');
+  await page.reload(); await expect(page.locator('.question-editor-input')).toHaveCount(20);
+  await expect(page.locator('.question-editor-input').nth(19)).toHaveValue('20-savol: JavaScript misolini tushuntiring.');
+  await page.getByRole('button', { name: 'Savolni nusxalash', exact: true }).first().click();
+  await expect(page.locator('.question-editor-input').nth(1)).toHaveValue('1-savol: JavaScript misolini tushuntiring.');
+  await page.getByRole('button', { name: 'Savolni olib tashlash', exact: true }).nth(1).click();
+  await expect(page.locator('.question-editor-card')).toHaveCount(20);
+  expect(await page.evaluate(key => new Set(JSON.parse(localStorage.getItem(key)).questions.map(q => q.id)).size, key)).toBe(20);
+});
+
+test('Question drafts survive navigation and reload and refuse to overwrite another tab', async ({ page, context }) => {
+  await seed(page, fixture()); await page.goto('/#questions');
+  await page.locator('.question-editor-input').first().fill('Qoralamadagi yangi savol');
+  await page.getByRole('button', { name: 'Yana savol qo‘shish', exact: true }).click();
+  await page.locator('.question-editor-input').last().fill('Qo‘shimcha savol');
+  await page.getByRole('link', { name: 'Bosh sahifa', exact: true }).click();
+  await page.locator('.sidebar a[href="#questions"]').click();
+  await page.reload();
+  await expect(page.locator('.question-editor-input').first()).toHaveValue('Qoralamadagi yangi savol');
+  await expect(page.locator('.question-editor-input')).toHaveCount(3);
+  await page.getByRole('searchbox', { name: 'Savol matnidan qidirish…' }).fill('Qo‘shimcha');
+  await expect(page.locator('.question-editor-input')).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Savol matnidan qidirish…' }).fill('');
+  await expect(page.locator('.question-editor-input')).toHaveCount(3);
+  const other = await context.newPage(); await other.goto('/');
+  await other.evaluate(key => { const d = JSON.parse(localStorage.getItem(key)); d.questions[0].text = 'Boshqa oynadagi savol'; d.revision++; localStorage.setItem(key, JSON.stringify(d)); }, key);
+  await expect(page.locator('#toast')).toContainText('boshqa oynadan');
+  await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('Savollar boshqa oynada o‘zgargan');
+  await expect(page.locator('.question-editor-input').first()).toHaveValue('Qoralamadagi yangi savol');
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).questions[0].text, key)).toBe('Boshqa oynadagi savol');
+  await page.getByRole('button', { name: 'Saqlanganini qayta ochish', exact: true }).click();
+  await page.getByRole('button', { name: 'Qayta ochish', exact: true }).click();
+  await expect(page.locator('.question-editor-input').first()).toHaveValue('Boshqa oynadagi savol');
+  await expect(page.locator('.question-editor-input')).toHaveCount(2);
+  await page.evaluate(key => { const d = JSON.parse(localStorage.getItem(key)); d.questions[0].text = 'Eng yangi saqlangan savol'; d.revision++; localStorage.setItem(key, JSON.stringify(d)); }, key);
+  await page.reload();
+  await expect(page.locator('.question-editor-input').first()).toHaveValue('Eng yangi saqlangan savol');
+});
+
+test('Question validation and failed saving retain the draft; editor fits mobile', async ({ page }) => {
+  await seed(page, fixture()); await page.goto('/#questions');
+  await page.locator('.question-editor-input').first().fill('   ');
+  await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('Saqlangan savol matni bo‘sh bo‘lmasin');
+  await page.locator('.question-editor-input').first().fill('DOM nima va u qanday ishlaydi?');
+  await page.evaluate(key => { window.originalSetItem = Storage.prototype.setItem; Storage.prototype.setItem = function(k, v) { if (k === key) throw new DOMException('Full', 'QuotaExceededError'); return window.originalSetItem.call(this, k, v); }; }, key);
+  await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('Saqlab bo‘lmadi');
+  await expect(page.locator('.question-editor-input').first()).toHaveValue('DOM nima va u qanday ishlaydi?');
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).questions[0].text, key)).toBe('let va const o‘rtasidagi farq nima?');
+  await page.evaluate(() => { Storage.prototype.setItem = window.originalSetItem; });
+  await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
+  await expect(page.locator('#builder-status')).toHaveText('Barcha savollar saqlangan');
+  await page.screenshot({ path: '.artifacts/question-editor-desktop.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Yana savol qo‘shish', exact: true }).click();
+  await page.locator('.question-editor-input').last().fill('HTML semantik teglariga misol keltiring.');
+  await expect(page.getByRole('button', { name: 'Barchasini saqlash', exact: true })).toBeInViewport();
+  await page.screenshot({ path: '.artifacts/question-editor-mobile.png', fullPage: true });
 });

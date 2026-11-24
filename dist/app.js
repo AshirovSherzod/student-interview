@@ -1,5 +1,6 @@
 import { uid, cleanText, progress, score, percentage, leaderboard, createInterview, setAnswer, setAbsent, finishInterview, canComplete, validateState } from './domain.js';
 import { Store, STORAGE_KEY } from './store.js';
+import { QuestionDraft } from './question-editor.js';
 
 const $ = (selector, scope = document) => scope.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -12,6 +13,7 @@ const icons = {
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
@@ -44,7 +46,7 @@ const attrId = id => `data-id="${esc(id)}"`;
 let store, loadError;
 try { store = new Store(localStorage); } catch (error) { loadError = error; }
 const ui = { groupSearch: '', questionSearch: '', interviewSearch: '', interviewFilter: 'all', showArchived: false, review: false, menu: false };
-let confirmAction, toastTimer;
+let confirmAction, toastTimer, questionDraft;
 const data = () => store.data;
 const route = () => location.hash.slice(1).split('/');
 const navigate = hash => { if (location.hash === `#${hash}`) render(); else location.hash = hash; };
@@ -127,9 +129,53 @@ function groupPage(id) {
     <section class="panel"><div class="panel-heading"><div><h2>Interviewlar tarixi</h2><p>Oyma-oy o‘sishni kuzating</p></div>${!g.archived ? iconBtn('Yangi interview', 'new-interview', `data-group="${esc(id)}"`, 'plus') : ''}</div>${interviews.length ? `<div class="interview-list compact">${interviews.map(interviewRow).join('')}</div>` : empty('calendar', 'Hali interview o‘tkazilmadi', 'Birinchi interviewdan keyin natijalar shu yerda saqlanadi.')}</section></div>`;
 }
 function questionsPage() {
-  const questions = data().questions.filter(q => q.text.toLocaleLowerCase().includes(ui.questionSearch.toLocaleLowerCase()));
-  return `${heading('YAXSHI SAVOL — YANGI FIKR', 'Savollar banki', 'Bir marta tayyorlang, turli interviewlarda qayta foydalaning.', btn('Savol qo‘shish', 'new-question', 'primary', '', 'plus'))}<div class="toolbar">${searchInput('question-search', ui.questionSearch, 'Savol matnidan qidirish…')}<span class="muted">${questions.length} ta savol <span class="dot-separator">·</span> Har biri 1 ball</span></div>
-    ${questions.length ? `<section class="panel question-list">${questions.map((q, n) => `<article class="question-row"><span class="question-number">${String(n + 1).padStart(2, '0')}</span><div class="question-copy"><span class="question-label">SAVOL</span><p>${esc(q.text)}</p></div><span class="point-tag">1 ball</span><div class="row-actions">${iconBtn('Savolni tahrirlash', 'edit-question', attrId(q.id))}${iconBtn('Savolni o‘chirish', 'delete-question', attrId(q.id), 'trash')}</div></article>`).join('')}</section>` : `<section class="panel">${empty('book', ui.questionSearch ? 'Mos savol topilmadi' : 'Qiziqarli suhbat savoldan boshlanadi', ui.questionSearch ? 'Qidiruv matnini o‘zgartirib ko‘ring.' : 'Dasturlash bo‘yicha birinchi savolingizni qo‘shing.', !ui.questionSearch ? btn('Birinchi savolni qo‘shish', 'new-question', 'primary', '', 'plus') : '')}</section>`}`;
+  const draft = getQuestionDraft();
+  const visible = draft.rows.filter(q => q.text.toLocaleLowerCase().includes(ui.questionSearch.toLocaleLowerCase()));
+  return `${heading('YAXSHI SAVOL — YANGI FIKR', 'Savollar banki', 'Savollarni ketma-ket yozing. Hammasini bir marta saqlang.', btn('Savol qo‘shish', 'new-question', 'primary', '', 'plus'))}
+    <div class="question-builder">
+      <section class="builder-intro"><span class="builder-intro-icon">${icon('book')}</span><div><h2>Savollar muharriri</h2><p>Har bir kartochka — bitta savol. Istaganingizcha qo‘shing va tahrirlang.</p></div><span class="pill purple">Har biri 1 ball</span></section>
+      <div class="toolbar builder-toolbar">${searchInput('question-search', ui.questionSearch, 'Savol matnidan qidirish…')}<span id="builder-count" class="muted">${draft.rows.filter(q => q.text.trim()).length} ta savol tayyor</span></div>
+      <div class="question-cards">${visible.map(q => {
+        const n = draft.rows.indexOf(q) + 1;
+        const changed = !draft.base.some(saved => saved.id === q.id && saved.text === q.text.trim());
+        return `<article class="question-editor-card" data-question-card="${esc(q.id)}"><div class="editor-card-heading"><label for="question-${esc(q.id)}"><span class="question-number">${String(n).padStart(2, '0')}</span>${n}-savol</label><span class="editor-card-state ${changed ? 'unsaved' : ''}">${changed ? 'Qoralama' : 'Saqlangan'}</span></div><textarea id="question-${esc(q.id)}" class="question-editor-input" data-question-id="${esc(q.id)}" rows="3" maxlength="8000" placeholder="Savolingizni shu yerga yozing…" aria-describedby="builder-help">${esc(q.text)}</textarea><div class="editor-card-footer"><span>${icon('chat')} Og‘zaki javob <span class="dot-separator">·</span> 1 ball</span><div class="row-actions">${iconBtn('Shu savoldan keyin qo‘shish', 'insert-question', attrId(q.id), 'plus')}${iconBtn('Savolni nusxalash', 'duplicate-question', attrId(q.id), 'copy')}${iconBtn('Savolni olib tashlash', 'remove-question', attrId(q.id), 'trash')}</div></div></article>`;
+      }).join('') || empty('search', 'Mos savol topilmadi', 'Qidiruv matnini o‘zgartiring yoki yangi savol qo‘shing.')}</div>
+      ${btn('Yana savol qo‘shish', 'new-question', 'add-question-card', '', 'plus')}
+      <p id="builder-help" class="builder-help">${icon('info')} Bo‘sh yangi kartochkalar saqlanmaydi. Ctrl + Enter — keyingi savol.</p>
+      <div class="builder-savebar"><div class="builder-save-status"><span class="save-status-icon">${icon('shield')}</span><div><strong id="builder-status">${draft.dirty ? 'O‘zgarishlar bankka saqlanmagan' : 'Barcha savollar saqlangan'}</strong><p id="builder-draft-note">${draft.persisted ? 'Qoralama shu oynada saqlanadi, sahifa yangilansa ham tiklanadi.' : 'Qoralamani saqlab bo‘lmadi. Bu oynani yopmang.'}</p></div></div><div class="button-row">${btn('Saqlanganini qayta ochish', 'reset-questions', 'text-button', draft.dirty ? '' : 'disabled')}${btn('Barchasini saqlash', 'save-questions', 'primary', draft.dirty ? '' : 'disabled', 'check')}</div></div>
+    </div>`;
+}
+
+function getQuestionDraft() {
+  if (!questionDraft) {
+    let storage;
+    try { storage = sessionStorage; } catch { /* The editor still works in memory. */ }
+    questionDraft = new QuestionDraft(data().questions, storage);
+  }
+  return questionDraft;
+}
+function updateBuilderStatus() {
+  if (!$('#builder-status')) return;
+  const draft = getQuestionDraft();
+  $('#builder-status').textContent = draft.dirty ? 'O‘zgarishlar bankka saqlanmagan' : 'Barcha savollar saqlangan';
+  $('#builder-count').textContent = `${draft.rows.filter(q => q.text.trim()).length} ta savol tayyor`;
+  $('#builder-draft-note').textContent = draft.persisted ? 'Qoralama shu oynada saqlanadi, sahifa yangilansa ham tiklanadi.' : 'Qoralamani saqlab bo‘lmadi. Bu oynani yopmang.';
+  $('[data-action="save-questions"]').disabled = !draft.dirty;
+  $('[data-action="reset-questions"]').disabled = !draft.dirty && JSON.stringify(draft.base) === JSON.stringify(data().questions);
+}
+function focusQuestion(id) {
+  const field = document.getElementById(`question-${id}`);
+  if (!field) return;
+  field.focus({ preventScroll: true });
+  field.closest('.question-editor-card').scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function addQuestion(afterId, duplicate = false) {
+  const draft = getQuestionDraft();
+  const text = duplicate ? draft.rows.find(q => q.id === afterId)?.text || '' : '';
+  const id = draft.add(afterId, text);
+  ui.questionSearch = '';
+  render();
+  focusQuestion(id);
 }
 function interviewsPage() {
   const all = data().interviews;
@@ -225,10 +271,6 @@ function studentModal(id) {
   const student = data().students.find(s => s.id === id);
   modal('O‘quvchi ismini tahrirlash', 'Oldingi interviewlardagi ism o‘zgarmaydi.', `<form data-form="student" ${attrId(id)}><label class="field">Ism va familiya<input name="name" maxlength="100" required value="${esc(student.name)}"></label>${formFooter()}</form>`);
 }
-function questionModal(id) {
-  const question = data().questions.find(q => q.id === id);
-  modal(question ? 'Savolni tahrirlash' : 'Yangi savol', 'Aniq savol yaxshi suhbatga yo‘l ochadi.', `<form data-form="question" data-id="${esc(id || '')}"><label class="field">Savol matni<textarea name="text" rows="6" maxlength="8000" required placeholder="Masalan: let va const o‘rtasidagi farq nima?">${esc(question?.text || '')}</textarea></label><div class="form-note">${icon('info')} To‘g‘ri javob — 1 ball. Javobni interview paytida o‘zingiz belgilaysiz.</div>${formFooter(question ? 'Saqlash' : 'Savolni qo‘shish')}</form>`);
-}
 function interviewModal(groupId) {
   const groups = data().groups.filter(g => !g.archived && data().students.some(s => s.groupId === g.id && !s.archived));
   if (!groups.length || !data().questions.length) {
@@ -252,6 +294,7 @@ async function importBackup(file) {
   confirmation('Zaxiradan tiklansinmi?', `<p>Faylda <strong>${incoming.groups.length} guruh</strong>, <strong>${incoming.students.length} o‘quvchi</strong>, <strong>${incoming.questions.length} savol</strong> va <strong>${incoming.interviews.length} interview</strong> bor.</p><div class="form-note warning">Mavjud ma’lumotlar almashtiriladi. Kerak bo‘lsa, avval ularning zaxirasini yuklab oling.</div>`, () => {
     if (loadError) { localStorage.setItem(STORAGE_KEY, JSON.stringify(incoming)); store = new Store(localStorage); loadError = null; }
     else store.replace(incoming);
+    getQuestionDraft().reset(data().questions);
     closeModal(); navigate('home'); render(); toast('Zaxira muvaffaqiyatli tiklandi.');
   }, 'Ma’lumotlarni tiklash', true);
 }
@@ -283,10 +326,6 @@ document.addEventListener('submit', event => {
         const name = cleanText(fields.get('name'), 'O‘quvchi ismi');
         commit(d => { d.students.find(s => s.id === id).name = name; }, 'Ism saqlandi.'); closeModal(); break;
       }
-      case 'question': {
-        const text = cleanText(fields.get('text'), 'Savol matni', 8000);
-        commit(d => { if (id) d.questions.find(q => q.id === id).text = text; else d.questions.push({ id: uid(), text }); }, id ? 'Savol saqlandi.' : 'Savol bankka qo‘shildi.'); closeModal(); break;
-      }
       case 'interview': {
         const i = commit(d => createInterview(d, { groupId: fields.get('groupId'), title: fields.get('title'), month: fields.get('month'), questionIds: fields.getAll('questionIds') }));
         closeModal(); ui.review = false; navigate(`interview/${i.id}`); toast('Interview boshlandi. Omad!'); break;
@@ -316,9 +355,21 @@ document.addEventListener('click', async event => {
         const student = data().students.find(s => s.id === id);
         confirmation(student.archived ? 'O‘quvchi arxivdan chiqarilsinmi?' : 'O‘quvchi arxivlansinmi?', `<p><strong>${esc(student.name)}</strong> ${student.archived ? 'yangi interviewlarda qatnashadi.' : 'yangi interviewlarga qo‘shilmaydi. Oldingi natijalar saqlanadi.'}</p>`, () => { commit(d => { const s = d.students.find(s => s.id === id); s.archived = !s.archived; }, 'O‘quvchi holati yangilandi.'); closeModal(); }); break;
       }
-      case 'new-question': questionModal(); break;
-      case 'edit-question': questionModal(id); break;
-      case 'delete-question': confirmation('Savol o‘chirilsinmi?', '<p>Savol bankdan o‘chiriladi. Avval boshlangan va yakunlangan interviewlarda uning nusxasi saqlanadi.</p>', () => { commit(d => { d.questions = d.questions.filter(q => q.id !== id); }, 'Savol o‘chirildi.'); closeModal(); }, 'O‘chirish', true); break;
+      case 'new-question': addQuestion(); break;
+      case 'insert-question': addQuestion(id); break;
+      case 'duplicate-question': addQuestion(id, true); break;
+      case 'remove-question': {
+        const draft = getQuestionDraft(); const index = draft.rows.findIndex(q => q.id === id);
+        draft.remove(id); render(); focusQuestion(draft.rows[Math.min(index, draft.rows.length - 1)].id); break;
+      }
+      case 'save-questions': {
+        const draft = getQuestionDraft();
+        const emptySaved = draft.rows.find(q => !q.text.trim() && draft.base.some(saved => saved.id === q.id));
+        if (emptySaved) { ui.questionSearch = ''; render(); focusQuestion(emptySaved.id); throw new Error('Saqlangan savol matni bo‘sh bo‘lmasin. O‘chirish uchun kartochkadagi savat tugmasini bosing.'); }
+        store.update(d => { d.questions = draft.prepare(d.questions); });
+        draft.reset(data().questions); render(); toast('Barcha savollar bankka saqlandi.'); break;
+      }
+      case 'reset-questions': confirmation('Saqlangan savollar qayta ochilsinmi?', '<p>Bu oynadagi saqlanmagan o‘zgarishlar bekor qilinadi. Bankdagi oxirgi saqlangan savollar ochiladi.</p>', () => { getQuestionDraft().reset(data().questions); ui.questionSearch = ''; closeModal(); render(); }, 'Qayta ochish'); break;
       case 'new-interview': interviewModal(button.dataset.group); break;
       case 'select-all-questions': {
         const checks = [...document.querySelectorAll('input[name="questionIds"]')]; const all = checks.every(c => c.checked);
@@ -375,12 +426,28 @@ document.addEventListener('click', async event => {
   } catch (error) { toast(error.message || 'Amalni bajarib bo‘lmadi.', true); render(); }
 });
 document.addEventListener('input', event => {
+  if (event.target.matches('.question-editor-input')) {
+    const draft = getQuestionDraft();
+    const q = draft.rows.find(q => q.id === event.target.dataset.questionId);
+    q.text = event.target.value; draft.persist(); updateBuilderStatus();
+    const changed = !draft.base.some(saved => saved.id === q.id && saved.text === q.text.trim());
+    const label = $('.editor-card-state', event.target.closest('.question-editor-card'));
+    label.textContent = changed ? 'Qoralama' : 'Saqlangan'; label.classList.toggle('unsaved', changed);
+  }
   const bindings = { 'group-search': 'groupSearch', 'question-search': 'questionSearch', 'interview-search': 'interviewSearch' };
   if (bindings[event.target.id]) { ui[bindings[event.target.id]] = event.target.value; render(); }
   if (event.target.id === 'picker-search') {
     const query = event.target.value.toLocaleLowerCase();
     document.querySelectorAll('.pick-question').forEach(label => { label.hidden = !label.textContent.toLocaleLowerCase().includes(query); });
   }
+});
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && event.target.matches('.question-editor-input')) {
+    event.preventDefault(); addQuestion(event.target.dataset.questionId);
+  }
+});
+window.addEventListener('beforeunload', event => {
+  if (questionDraft?.dirty && !questionDraft.persisted) { event.preventDefault(); event.returnValue = ''; }
 });
 document.addEventListener('change', async event => {
   if (event.target.id === 'show-archived') { ui.showArchived = event.target.checked; render(); }
@@ -393,7 +460,7 @@ document.addEventListener('change', async event => {
 window.addEventListener('hashchange', () => { closeModal(); ui.menu = false; ui.review = false; render(); window.scrollTo(0, 0); });
 window.addEventListener('storage', event => {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
-  try { store = new Store(localStorage); loadError = null; closeModal(); render(); toast('Ma’lumotlar boshqa oynadan yangilandi.'); }
+  try { store = new Store(localStorage); loadError = null; if (questionDraft && !questionDraft.dirty) questionDraft.reset(data().questions); closeModal(); render(); toast('Ma’lumotlar boshqa oynadan yangilandi.'); }
   catch (error) { loadError = error; closeModal(); render(); }
 });
 render();

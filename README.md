@@ -18,6 +18,8 @@ Yozuvlar `localStorage` ichidagi `suhbat.data.v1` kalitida saqlanadi. Boshqa qur
 
 Interview boshlanganda guruh nomi, o‘quvchi ismlari va savollar nusxalanadi. Keyingi tahrirlar tarixga ta’sir qilmaydi. To‘g‘ri javob 1, noto‘g‘ri javob 0 ball. Javobsiz savollar yakunlashga to‘sqinlik qiladi; qatnashmagan o‘quvchilar reytingga kiritilmaydi. Teng ballga teng o‘rin beriladi (1, 2, 2, 4). Yakunlangan interviewlar faqat o‘qiladi.
 
+Savollar bankida savollar sahifaning o‘zidagi kartochkalarda yoziladi. **Yana savol qo‘shish** yoki **Ctrl + Enter** yangi kartochka yaratadi; kartochkani nusxalash va olib tashlash mumkin. **Barchasini saqlash** savollarni interviewlarda ishlatish uchun bankka yozadi. Bo‘sh yangi kartochkalar saqlanmaydi. Qoralama `sessionStorage`da shu brauzer oynasi uchun saqlanadi va sahifa yangilanganda tiklanadi; uni boshqa qurilmaga olib o‘tish yoki oynani yopishdan oldin bankka saqlang. Yakuniy zaxira fayliga faqat bankka saqlangan savollar kiradi.
+
 ## Tekshirish
 
 ```sh
