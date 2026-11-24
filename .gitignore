@@ -1,0 +1,6 @@
+node_modules/
+.artifacts/
+*.tar.gz
+*.tgz
+.env*
+!.env.example

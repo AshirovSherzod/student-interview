@@ -1,0 +1,399 @@
+import { uid, cleanText, progress, score, percentage, leaderboard, createInterview, setAnswer, setAbsent, finishInterview, canComplete, validateState } from './domain.js';
+import { Store, STORAGE_KEY } from './store.js';
+
+const $ = (selector, scope = document) => scope.querySelector(selector);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const icons = {
+  logo: '<path d="M5 4h14v11a4 4 0 0 1-4 4h-5l-5 3V4Z"/><path d="m9 8 3 3-3 3m5 0h2"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M15 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 3H20v19H6.5A2.5 2.5 0 0 1 4 19.5v-14A2.5 2.5 0 0 1 6.5 3Z"/><path d="M8 7h8m-8 4h6"/>',
+  chat: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9H13a8.5 8.5 0 0 1 8 8v.5Z"/><path d="M8 10h8m-8 4h5"/>',
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 11h18m-13 5h2m4 0h2"/>',
+  trophy: '<path d="M8 3h8v5a4 4 0 0 1-8 0V3Zm8 1h4v2a4 4 0 0 1-4 4M8 4H4v2a4 4 0 0 0 4 4m4 2v6m-5 3h10m-8 0v-3h6v3"/>',
+  folder: '<path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+  shield: '<path d="m12 3 8 4v5c0 5-8 10-8 10S4 17 4 12V7l8-4Z"/><path d="m8 12 3 3 5-6"/>',
+  edit: '<path d="m16 3 5 5L9 20l-6 1 1-6L16 3Zm-3 3 5 5"/>',
+  archive: '<rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v13h14V8m-10 4h6"/>',
+  trash: '<path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+  spark: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>'
+};
+const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.chat}</svg>`;
+const btn = (text, action, cls = 'primary', attrs = '', symbol = '') => `<button type="button" class="button ${cls}" data-action="${action}" ${attrs}>${symbol ? icon(symbol) : ''}${text}</button>`;
+const iconBtn = (label, action, attrs = '', symbol = 'edit') => `<button type="button" class="icon-button" data-action="${action}" aria-label="${esc(label)}" title="${esc(label)}" ${attrs}>${icon(symbol)}</button>`;
+const initials = name => name.trim().split(/\s+/).slice(0, 2).map(s => [...s][0]).join('').toUpperCase();
+const avatar = (name, index = 0, cls = '') => `<span class="avatar tone-${index % 5} ${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
+const monthNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const monthLabel = month => new Date(`${month}-02T12:00:00`).toLocaleDateString('uz-UZ', { month: 'long', year: 'numeric' });
+const dateLabel = date => new Date(date).toLocaleDateString('uz-UZ', { day: 'numeric', month: 'short', year: 'numeric' });
+const attrId = id => `data-id="${esc(id)}"`;
+let store, loadError;
+try { store = new Store(localStorage); } catch (error) { loadError = error; }
+const ui = { groupSearch: '', questionSearch: '', interviewSearch: '', interviewFilter: 'all', showArchived: false, review: false, menu: false };
+let confirmAction, toastTimer;
+const data = () => store.data;
+const route = () => location.hash.slice(1).split('/');
+const navigate = hash => { if (location.hash === `#${hash}`) render(); else location.hash = hash; };
+function toast(message, error = false) {
+  clearTimeout(toastTimer);
+  $('#toast').textContent = message; $('#toast').className = `visible ${error ? 'error' : ''}`;
+  toastTimer = setTimeout(() => { $('#toast').className = ''; }, error ? 6500 : 3500);
+}
+function commit(mutator, message) {
+  const result = store.update(mutator);
+  render();
+  if (message) toast(message);
+  return result;
+}
+function empty(symbol, title, text, action = '') {
+  return `<div class="empty-state"><div class="empty-art">${icon(symbol)}<span class="empty-spark">✦</span></div><h3>${title}</h3><p>${text}</p>${action}</div>`;
+}
+function heading(eyebrow, title, text, action = '') {
+  return `<div class="page-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${text}</p></div>${action}</div>`;
+}
+function searchInput(id, value, placeholder) {
+  return `<div class="search-field">${icon('search')}<input type="search" id="${id}" value="${esc(value)}" placeholder="${placeholder}" aria-label="${placeholder}"></div>`;
+}
+function statusPill(status) {
+  return status === 'completed' ? '<span class="pill green"><span></span>Yakunlangan</span>' : '<span class="pill purple"><span></span>Davom etmoqda</span>';
+}
+function shell(content, section) {
+  const activeCount = data().interviews.filter(i => i.status === 'active').length;
+  const nav = [['home', 'grid', 'Bosh sahifa'], ['groups', 'users', 'Guruhlar'], ['questions', 'book', 'Savollar banki'], ['interviews', 'chat', 'Interviewlar']];
+  return `<div class="app-shell ${ui.menu ? 'menu-open' : ''}">
+    <button class="sidebar-scrim" data-action="toggle-menu" aria-label="Menyuni yopish"></button>
+    <aside class="sidebar"><a href="#home" class="brand"><span class="brand-mark">${icon('logo')}</span>suhbat<span class="brand-dot">.</span></a>
+      <div class="workspace-label">O‘QITUVCHI ISH MAYDONI</div>
+      <nav aria-label="Asosiy menyu">${nav.map(([id, symbol, label]) => `<a class="nav-link ${section === id ? 'active' : ''}" href="#${id}" ${section === id ? 'aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span>${id === 'interviews' && activeCount ? `<span class="nav-count">${activeCount}</span>` : ''}</a>`).join('')}</nav>
+      <div class="sidebar-note"><div class="note-icon">${icon('spark')}</div><strong>Kichik qadamlar.<br>Katta natijalar.</strong><p>Har bir suhbat — yangi imkoniyat.</p><span class="note-decoration">{ }</span></div>
+      <div class="sidebar-bottom"><a class="nav-link ${section === 'backup' ? 'active' : ''}" href="#backup">${icon('download')}<span>Zaxira nusxa</span></a><div class="profile">${avatar('Ustoz', 0)}<div><strong>O‘qituvchi</strong><span>Shaxsiy ish maydoni</span></div><span class="online-dot"></span></div></div>
+    </aside>
+    <div class="main-shell"><header class="topbar"><div class="topbar-left">${iconBtn('Menyuni ochish', 'toggle-menu', 'class="mobile-menu"', 'menu')}<span class="breadcrumb">Ish maydoni <span>/</span> <strong>${({ home: 'Bosh sahifa', groups: 'Guruhlar', questions: 'Savollar banki', interviews: 'Interviewlar', backup: 'Zaxira nusxa' })[section]}</strong></span></div><div class="topbar-right"><span class="local-status"><span class="online-dot"></span>Shu brauzerda saqlanadi</span><span class="topbar-divider"></span>${avatar('Ustoz', 0, 'small')}</div></header>
+    <main id="main-content" class="main-content" tabindex="-1">${content}</main><footer class="footer"><span>Suhbat <span>·</span> O‘sishni birga kuzatamiz.</span><span>${icon('shield')} Ma’lumotlar shu brauzerda</span></footer></div></div>`;
+}
+function stats() {
+  const d = data();
+  const cards = [
+    ['users', 'Faol guruhlar', d.groups.filter(g => !g.archived).length, 'Birgalikda o‘rganamiz', 'purple'],
+    ['code', 'O‘quvchilar', d.students.filter(s => !s.archived && d.groups.some(g => g.id === s.groupId && !g.archived)).length, 'Har bir o‘quvchi muhim', 'blue'],
+    ['book', 'Savollar banki', d.questions.length, 'Bilimni sinashga tayyor', 'orange'],
+    ['trophy', 'Yakunlangan', d.interviews.filter(i => i.status === 'completed').length, 'Natijalar tarixda saqlanadi', 'green']
+  ];
+  return `<div class="stats-grid">${cards.map(([symbol, title, count, note, tone]) => `<div class="stat-card"><div class="stat-top"><span>${title}</span><span class="stat-icon ${tone}">${icon(symbol)}</span></div><strong>${count.toString().padStart(2, '0')}</strong><p>${note}</p></div>`).join('')}</div>`;
+}
+function interviewRow(i) {
+  const done = i.participants.filter(p => ['done', 'absent'].includes(progress(p))).length;
+  return `<a class="interview-row" href="#${i.status === 'completed' ? 'results' : 'interview'}/${esc(i.id)}"><span class="row-symbol ${i.status === 'completed' ? 'green' : 'purple'}">${icon(i.status === 'completed' ? 'trophy' : 'chat')}</span><div class="row-main"><strong>${esc(i.title)}</strong><span>${esc(i.groupName)} <span class="dot-separator">·</span> ${esc(monthLabel(i.month))}</span></div><div class="row-progress"><span>${done}/${i.participants.length} o‘quvchi</span><div class="progress-track"><span style="width:${done / i.participants.length * 100}%"></span></div></div>${statusPill(i.status)}${icon('arrow', 'row-arrow')}</a>`;
+}
+function homePage() {
+  const d = data(); const groups = d.groups.filter(g => !g.archived);
+  const steps = [groups.length > 0, d.students.some(s => !s.archived && groups.some(g => g.id === s.groupId)), d.questions.length > 0];
+  return `${heading('XUSH KELIBSIZ, USTOZ!', 'Bugun yangi marralar sari <span class="heading-spark">✦</span>', 'Savollar bering, bilimni baholang va o‘sishni kuzating.', `<div class="date-chip">${icon('calendar')}${esc(monthLabel(monthNow()))}</div>`)}
+    <section class="hero-banner"><div class="hero-copy"><span class="hero-tag"><span></span> HAR BIR O‘QUVCHIDA IMKONIYAT BOR</span><h2>Bilim suhbatdan<br>boshlanadi.</h2><p>Oylik interviewlarni bir joyda boshqaring.<br>Ko‘proq muloqot, kamroq hisob-kitob.</p>${btn('Yangi interview', 'new-interview', 'white', '', 'plus')}</div><div class="hero-art" aria-hidden="true"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><span class="art-spark one">✦</span><span class="art-spark two">✧</span><div class="floating-code">${icon('code')}<span>hello, future!</span></div><div class="art-card"><div class="art-card-top"><span class="art-check">${icon('check')}</span><span>Ajoyib natija!</span><span>✦</span></div><div class="art-bars"><span></span><span></span><span></span><span></span><span></span></div><div class="art-card-line"></div><div class="art-card-bottom"><span>Har oy bir qadam oldinga</span>${icon('arrow')}</div></div><div class="floating-trophy">${icon('trophy')}</div></div></section>
+    ${stats()}
+    <div class="dashboard-grid"><section class="panel"><div class="panel-heading"><div><h2>So‘nggi interviewlar</h2><p>Davom ettiring yoki natijalarni ko‘ring</p></div><a class="text-link" href="#interviews">Barchasi ${icon('arrow')}</a></div>${d.interviews.length ? `<div class="interview-list">${d.interviews.slice(0, 4).map(interviewRow).join('')}</div>` : empty('chat', 'Birinchi suhbatni boshlaymizmi?', 'Guruh va savollarni tayyorlang, qolgan hisob-kitobni bizga qoldiring.', btn('Interview yaratish', 'new-interview', 'secondary', '', 'plus'))}</section>
+    <section class="panel getting-started"><div class="panel-heading"><div><h2>Hammasi 3 qadamda</h2><p>Suhbatga tayyorlanamiz</p></div><span class="step-count">${steps.filter(Boolean).length}/3</span></div>${[['Guruh yarating', 'O‘quvchilaringiz uchun joy ajrating', 'groups'], ['O‘quvchilarni qo‘shing', 'Ro‘yxatni birdaniga kiriting', 'groups'], ['Savollarni tayyorlang', 'Bilimni ochadigan savollar bering', 'questions']].map(([title, text, link], n) => `<a href="#${link}" class="setup-step"><span class="step-number ${steps[n] ? 'complete' : ''}">${steps[n] ? icon('check') : `0${n + 1}`}</span><div><strong>${title}</strong><p>${text}</p></div>${icon('arrow')}</a>`).join('')}<div class="little-note">${icon('info')} Tayyor bo‘lgach, interviewni boshlang.</div></section></div>`;
+}
+function groupsPage() {
+  const groups = data().groups.filter(g => g.archived === ui.showArchived && g.name.toLocaleLowerCase().includes(ui.groupSearch.toLocaleLowerCase()));
+  return `${heading('BIRGA O‘RGANAMIZ', 'Guruhlar', 'Har bir guruh — kelajak dasturchilarining kichik jamoasi.', btn('Guruh yaratish', 'new-group', 'primary', '', 'plus'))}
+    <div class="toolbar">${searchInput('group-search', ui.groupSearch, 'Guruhni qidirish…')}<label class="toggle-label"><input type="checkbox" id="show-archived" ${ui.showArchived ? 'checked' : ''}> Arxivdagi guruhlar</label></div>
+    ${groups.length ? `<div class="group-grid">${groups.map((g, n) => {
+      const students = data().students.filter(s => s.groupId === g.id && !s.archived);
+      const interviews = data().interviews.filter(i => i.groupId === g.id);
+      return `<article class="group-card"><div class="group-card-top"><span class="group-icon tone-${n % 5}">${icon('code')}</span><span class="pill ${g.archived ? '' : 'green'}">${g.archived ? 'Arxivda' : 'Faol guruh'}</span></div><h2><a href="#group/${esc(g.id)}">${esc(g.name)}</a></h2><p>${students.length} o‘quvchi <span class="dot-separator">·</span> ${interviews.length} interview</p><div class="group-card-bottom"><div class="avatar-stack">${students.slice(0, 4).map((s, index) => avatar(s.name, index)).join('')}${students.length > 4 ? `<span class="avatar remainder">+${students.length - 4}</span>` : ''}${!students.length ? '<span class="muted">Jamoa sizni kutmoqda</span>' : ''}</div><a href="#group/${esc(g.id)}" class="circle-link" aria-label="${esc(g.name)} guruhini ochish">${icon('arrow')}</a></div></article>`;
+    }).join('')}</div>` : `<section class="panel">${empty('users', ui.groupSearch ? 'Guruh topilmadi' : ui.showArchived ? 'Arxiv hozircha bo‘sh' : 'Katta natijalar kichik guruhdan boshlanadi', ui.groupSearch ? 'Boshqa nom bilan qidirib ko‘ring.' : ui.showArchived ? 'Arxivlangan guruhlaringiz shu yerda ko‘rinadi.' : 'Birinchi guruhingizni yarating va o‘quvchilarni qo‘shing.', !ui.showArchived && !ui.groupSearch ? btn('Birinchi guruhni yaratish', 'new-group', 'primary', '', 'plus') : '')}</section>`}`;
+}
+function groupPage(id) {
+  const g = data().groups.find(g => g.id === id); if (!g) return notFound();
+  const students = data().students.filter(s => s.groupId === id);
+  const interviews = data().interviews.filter(i => i.groupId === id);
+  return `<a class="back-link" href="#groups">${icon('back')} Guruhlarga qaytish</a>${heading('GURUH SAHIFASI', esc(g.name), `${students.filter(s => !s.archived).length} faol o‘quvchi · ${interviews.length} interview${g.archived ? ' · Arxivlangan' : ''}`, `<div class="button-row">${iconBtn('Guruh nomini tahrirlash', 'edit-group', attrId(id))}${btn(g.archived ? 'Arxivdan chiqarish' : 'Arxivlash', 'archive-group', 'secondary', attrId(id), 'archive')}${!g.archived ? btn('O‘quvchi qo‘shish', 'add-students', 'primary', attrId(id), 'plus') : ''}</div>`)}
+    <div class="detail-grid"><section class="panel"><div class="panel-heading"><div><h2>O‘quvchilar</h2><p>Guruhingizning har bir a’zosi</p></div><span class="count-badge">${students.length}</span></div>${students.length ? `<div class="student-list">${students.map((s, n) => `<div class="student-row ${s.archived ? 'archived-row' : ''}">${avatar(s.name, n)}<div class="row-main"><strong>${esc(s.name)}</strong><span>${s.archived ? 'Arxivda' : 'Guruh a’zosi'}</span></div>${iconBtn('O‘quvchi ismini tahrirlash', 'edit-student', attrId(s.id))}${iconBtn(s.archived ? 'Arxivdan chiqarish' : 'O‘quvchini arxivlash', 'archive-student', attrId(s.id), 'archive')}</div>`).join('')}</div>` : empty('users', 'Jamoani yig‘amiz', 'Ismlarni bittadan yoki tayyor ro‘yxatdan qo‘shishingiz mumkin.', !g.archived ? btn('O‘quvchi qo‘shish', 'add-students', 'secondary', attrId(id), 'plus') : '')}</section>
+    <section class="panel"><div class="panel-heading"><div><h2>Interviewlar tarixi</h2><p>Oyma-oy o‘sishni kuzating</p></div>${!g.archived ? iconBtn('Yangi interview', 'new-interview', `data-group="${esc(id)}"`, 'plus') : ''}</div>${interviews.length ? `<div class="interview-list compact">${interviews.map(interviewRow).join('')}</div>` : empty('calendar', 'Hali interview o‘tkazilmadi', 'Birinchi interviewdan keyin natijalar shu yerda saqlanadi.')}</section></div>`;
+}
+function questionsPage() {
+  const questions = data().questions.filter(q => q.text.toLocaleLowerCase().includes(ui.questionSearch.toLocaleLowerCase()));
+  return `${heading('YAXSHI SAVOL — YANGI FIKR', 'Savollar banki', 'Bir marta tayyorlang, turli interviewlarda qayta foydalaning.', btn('Savol qo‘shish', 'new-question', 'primary', '', 'plus'))}<div class="toolbar">${searchInput('question-search', ui.questionSearch, 'Savol matnidan qidirish…')}<span class="muted">${questions.length} ta savol <span class="dot-separator">·</span> Har biri 1 ball</span></div>
+    ${questions.length ? `<section class="panel question-list">${questions.map((q, n) => `<article class="question-row"><span class="question-number">${String(n + 1).padStart(2, '0')}</span><div class="question-copy"><span class="question-label">SAVOL</span><p>${esc(q.text)}</p></div><span class="point-tag">1 ball</span><div class="row-actions">${iconBtn('Savolni tahrirlash', 'edit-question', attrId(q.id))}${iconBtn('Savolni o‘chirish', 'delete-question', attrId(q.id), 'trash')}</div></article>`).join('')}</section>` : `<section class="panel">${empty('book', ui.questionSearch ? 'Mos savol topilmadi' : 'Qiziqarli suhbat savoldan boshlanadi', ui.questionSearch ? 'Qidiruv matnini o‘zgartirib ko‘ring.' : 'Dasturlash bo‘yicha birinchi savolingizni qo‘shing.', !ui.questionSearch ? btn('Birinchi savolni qo‘shish', 'new-question', 'primary', '', 'plus') : '')}</section>`}`;
+}
+function interviewsPage() {
+  const all = data().interviews;
+  const filtered = all.filter(i => (ui.interviewFilter === 'all' || i.status === ui.interviewFilter) && `${i.title} ${i.groupName} ${i.month}`.toLocaleLowerCase().includes(ui.interviewSearch.toLocaleLowerCase()));
+  return `${heading('BILIMNI SUHBATDA KASHF ETING', 'Interviewlar', 'Bugungi suhbatdan keyingi oyning natijasigacha — hammasi shu yerda.', btn('Yangi interview', 'new-interview', 'primary', '', 'plus'))}<div class="toolbar"><div class="tabs" role="group" aria-label="Interview holati">${[['all', 'Barchasi'], ['active', 'Davom etmoqda'], ['completed', 'Yakunlangan']].map(([key, label]) => `<button class="tab ${ui.interviewFilter === key ? 'selected' : ''}" data-action="filter-interviews" data-filter="${key}" aria-pressed="${ui.interviewFilter === key}">${label}<span>${all.filter(i => key === 'all' || i.status === key).length}</span></button>`).join('')}</div>${searchInput('interview-search', ui.interviewSearch, 'Interview yoki guruh…')}</div><section class="panel">${filtered.length ? `<div class="interview-list spacious">${filtered.map(interviewRow).join('')}</div>` : empty('chat', all.length ? 'Interview topilmadi' : 'Har bir javob — o‘sish sari qadam', all.length ? 'Qidiruv yoki holat filtrini o‘zgartiring.' : 'Guruhni va savollarni tanlab, birinchi interviewni boshlang.', !all.length ? btn('Interview yaratish', 'new-interview', 'primary', '', 'plus') : '')}</section>`;
+}
+function runnerPage(id) {
+  const i = data().interviews.find(i => i.id === id); if (!i) return notFound();
+  if (i.status === 'completed') return resultsPage(id);
+  const p = i.participants.find(p => p.id === i.cursor.studentId);
+  const qIndex = i.cursor.questionIndex;
+  const done = i.participants.filter(p => ['done', 'absent'].includes(progress(p))).length;
+  const answered = p.answers.filter(a => a !== null).length;
+  const ready = canComplete(i);
+  let questionContent;
+  if (p.absent) {
+    questionContent = empty('users', 'O‘quvchi qatnashmadi', `${esc(p.name)} reytingda ko‘rsatilmaydi.`, btn('Qatnashmoqda deb belgilash', 'restore-participant', 'secondary', attrId(i.id), 'plus'));
+  } else if (progress(p) === 'done' && !ui.review) {
+    questionContent = `<div class="participant-done"><span class="success-ring">${icon('check')}</span><span class="eyebrow">SUHBAT YAKUNLANDI</span><h2>Barakalla, ${esc(p.name.split(' ')[0])}!</h2><p>Barcha ${i.questions.length} ta savol baholandi.</p><div class="score-display"><strong>${score(p)}<span> / ${i.questions.length}</span></strong><span class="pill green">${percentage(p)}%</span></div><div class="button-row centered">${btn('Javoblarni ko‘rish', 'review-answers', 'secondary')}${btn('Keyingi o‘quvchi', 'next-student', 'primary', attrId(i.id), 'arrow')}</div></div>`;
+  } else {
+    questionContent = `<div class="question-stage"><div class="question-stage-top"><span class="eyebrow">${qIndex + 1}-SAVOL <span>/ ${i.questions.length}</span></span><span class="point-tag">1 ball</span></div><h2 class="live-question">${esc(i.questions[qIndex].text)}</h2><p class="grading-hint">O‘quvchining javobini tinglang va baholang.</p><div class="answer-buttons">${btn('To‘g‘ri', 'answer', `answer-correct ${p.answers[qIndex] === true ? 'chosen' : ''}`, 'data-value="true"', 'check')}${btn('Noto‘g‘ri', 'answer', `answer-incorrect ${p.answers[qIndex] === false ? 'chosen' : ''}`, 'data-value="false"', 'close')}</div>${p.answers[qIndex] !== null ? `<p class="answer-saved">${icon('check')} Belgilangan: ${p.answers[qIndex] ? 'to‘g‘ri' : 'noto‘g‘ri'}. Bahoni o‘zgartirishingiz mumkin.</p>` : '<p class="answer-saved muted">Javob hali belgilanmagan</p>'}</div>`;
+  }
+  return `<a class="back-link" href="#interviews">${icon('back')} Interviewlarga qaytish</a>${heading(esc(i.groupName).toUpperCase(), esc(i.title), `${esc(monthLabel(i.month))} · ${i.questions.length} savol · Har bir to‘g‘ri javob 1 ball`, statusPill('active'))}
+    <div class="interview-workspace"><aside class="panel participant-panel"><div class="panel-heading"><div><h2>O‘quvchilar</h2><p>${done}/${i.participants.length} yakunlandi</p></div><span class="count-badge">${i.participants.length}</span></div><div class="progress-track overall-progress"><span style="width:${done / i.participants.length * 100}%"></span></div><div class="participant-list">${i.participants.map((s, n) => `<button class="participant ${s.id === p.id ? 'selected' : ''}" data-action="select-student" ${attrId(s.id)} aria-pressed="${s.id === p.id}">${avatar(s.name, n)}<span><strong>${esc(s.name)}</strong><small>${({ pending: 'Navbatda', started: `${s.answers.filter(a => a !== null).length}/${i.questions.length} javob`, done: `${score(s)}/${i.questions.length} ball`, absent: 'Qatnashmadi' })[progress(s)]}</small></span>${progress(s) === 'done' ? `<span class="participant-check">${icon('check')}</span>` : progress(s) === 'absent' ? icon('close', 'muted') : ''}</button>`).join('')}</div><div class="finish-area">${btn('Interviewni yakunlash', 'finish-interview', 'primary full-width', `${attrId(i.id)} ${!ready ? 'disabled' : ''}`, 'trophy')}<p>${ready ? 'Barchasi tayyor. Reytingni ochishingiz mumkin.' : 'Barcha o‘quvchilar baholangach, yakunlash mumkin.'}</p></div></aside>
+    <section class="panel live-panel"><div class="live-student"><div class="student-identity">${avatar(p.name, i.participants.indexOf(p))}<div><strong>${esc(p.name)}</strong><span>${answered}/${i.questions.length} savol baholandi</span></div></div>${!p.absent ? btn('Qatnashmadi', 'mark-absent', 'text-button', attrId(i.id)) : '<span class="pill">Qatnashmadi</span>'}</div>${questionContent}<div class="question-navigation"><div class="question-dots" aria-label="Savollar bo‘yicha o‘tish">${i.questions.map((q, n) => `<button class="question-dot ${p.answers[n] === true ? 'correct' : p.answers[n] === false ? 'incorrect' : ''} ${qIndex === n ? 'current' : ''}" data-action="select-question" data-index="${n}" aria-label="${n + 1}-savol${p.answers[n] === true ? ', to‘g‘ri' : p.answers[n] === false ? ', noto‘g‘ri' : ', javobsiz'}" ${p.absent ? 'disabled' : ''}>${n + 1}</button>`).join('')}</div><span class="saved-note">${icon('shield')} Avtomatik saqlanadi</span></div></section></div>`;
+}
+function resultsTable(i, board = false) {
+  const rows = leaderboard(i);
+  if (!rows.length) return empty('users', 'Bu interviewda hech kim qatnashmadi', 'Qatnashmagan o‘quvchilar reytingga kiritilmaydi.');
+  return `<div class="table-scroll"><table class="results-table ${board ? 'board-table' : ''}"><thead><tr><th scope="col">O‘rin</th><th scope="col">O‘quvchi</th><th scope="col">To‘g‘ri javoblar</th><th scope="col">Natija</th></tr></thead><tbody>${rows.map((p, n) => `<tr class="${p.rank <= 3 ? `place-${p.rank}` : ''}"><td><span class="rank-badge rank-${p.rank}">${p.rank === 1 ? icon('trophy') : p.rank}</span></td><td><div class="table-person">${avatar(p.name, n)}<strong>${esc(p.name)}</strong></div></td><td><strong>${p.score}</strong><span class="muted"> / ${i.questions.length}</span></td><td><div class="result-percentage"><strong>${p.percentage}%</strong><div class="progress-track"><span style="width:${p.percentage}%"></span></div></div></td></tr>`).join('')}</tbody></table></div>`;
+}
+function resultsPage(id) {
+  const i = data().interviews.find(i => i.id === id); if (!i) return notFound();
+  if (i.status !== 'completed') return runnerPage(id);
+  const rows = leaderboard(i); const absent = i.participants.filter(p => p.absent);
+  const average = rows.length ? Number((rows.reduce((sum, p) => sum + p.percentage, 0) / rows.length).toFixed(1)) : 0;
+  return `<a class="back-link" href="#interviews">${icon('back')} Interviewlarga qaytish</a>${heading('MEHNATNING NATIJASI', esc(i.title), `${esc(i.groupName)} · ${esc(monthLabel(i.month))} · Yakunlandi: ${esc(dateLabel(i.completedAt))}`, btn('Doskada ko‘rsatish', 'open-board', 'primary', attrId(id), 'monitor'))}
+    <div class="results-summary"><div><span class="stat-icon purple">${icon('users')}</span><p>Qatnashchilar<strong>${rows.length}<small> / ${i.participants.length} o‘quvchi</small></strong></p></div><div><span class="stat-icon orange">${icon('book')}</span><p>Savollar<strong>${i.questions.length}<small> ta savol</small></strong></p></div><div><span class="stat-icon green">${icon('trophy')}</span><p>Guruh o‘rtachasi<strong>${average}<small>%</small></strong></p></div></div>
+    <section class="panel"><div class="panel-heading"><div><h2>Guruh reytingi</h2><p>Har bir natija — keyingi qadam uchun imkoniyat.</p></div>${statusPill('completed')}</div>${resultsTable(i)}</section>${absent.length ? `<div class="absent-note">${icon('info')}<p><strong>Qatnashmaganlar (${absent.length}):</strong> ${absent.map(p => esc(p.name)).join(', ')}</p></div>` : ''}<div class="results-footnote">Teng ball — teng o‘rin. Yakunlangan natijalar o‘zgarmaydi.</div>`;
+}
+function boardPage(id) {
+  const i = data().interviews.find(i => i.id === id);
+  if (!i || i.status !== 'completed') return shell(notFound(), 'interviews');
+  return `<main class="board" id="main-content" tabindex="-1"><header class="board-top"><a class="brand" href="#home"><span class="brand-mark">${icon('logo')}</span>suhbat<span class="brand-dot">.</span></a><div class="button-row">${btn('To‘liq ekran', 'fullscreen', 'secondary', '', 'expand')}${btn('Natijalarga qaytish', 'exit-board', 'secondary', attrId(id), 'close')}</div></header><div class="board-heading"><span class="pill purple">${icon('spark')} ${esc(monthLabel(i.month))}</span><h1>Bugunning bilimdonlari<span>✦</span></h1><p>${esc(i.groupName)} <span>·</span> ${esc(i.title)}</p></div><section class="board-results">${resultsTable(i, true)}</section><footer class="board-footer">${icon('spark')} Har biringiz kechagidan bir qadam oldindasiz.</footer></main>`;
+}
+function backupPage() {
+  return `${heading('HAMMASI O‘Z QO‘LINGIZDA', 'Zaxira nusxa', 'Guruhlar, savollar va natijalaringizni asrab qo‘ying.')}<div class="storage-info">${icon('shield')}<div><strong>Ma’lumotlar faqat shu brauzerda saqlanadi</strong><p>Brauzer ma’lumotlari tozalansa, yozuvlar ham o‘chadi. Boshqa qurilmaga o‘tishdan oldin zaxira nusxasini yuklab oling.</p></div></div><div class="backup-grid"><section class="panel backup-card"><span class="big-icon purple">${icon('download')}</span><h2>Nusxasini saqlash</h2><p>Barcha guruhlar, o‘quvchilar, savollar va interviewlarni bitta JSON faylga yuklab oling.</p><div class="backup-stats"><span>${data().groups.length} guruh</span><span>${data().students.length} o‘quvchi</span><span>${data().interviews.length} interview</span></div>${btn('Zaxirani yuklab olish', 'export', 'primary', '', 'download')}</section><section class="panel backup-card"><span class="big-icon blue">${icon('upload')}</span><h2>Nusxadan tiklash</h2><p>Avval yuklab olingan Suhbat zaxira faylini tanlang. Fayl tekshirilgach, tiklashni tasdiqlaysiz.</p><div class="backup-caution">Tiklash mavjud ma’lumotlarni almashtiradi.</div><label class="button secondary file-button">${icon('upload')} JSON faylni tanlash<input type="file" id="import-file" accept=".json,application/json"></label></section></div>`;
+}
+function notFound() { return `<section class="panel">${empty('search', 'Sahifa topilmadi', 'Yozuv o‘chirilgan yoki havola noto‘g‘ri bo‘lishi mumkin.', '<a class="button primary" href="#home">Bosh sahifaga qaytish</a>')}</section>`; }
+function recoveryPage() {
+  return `<main class="recovery"><span class="brand-mark">${icon('logo')}</span><h1>Ma’lumotlarni ochib bo‘lmadi</h1><p>Brauzer xotirasiga ruxsatni tekshiring yoki avvalgi zaxira faylidan tiklang. Mavjud yozuvlar avtomatik o‘chirilmaydi.</p><div class="button-row">${btn('Mavjud yozuvni yuklab olish', 'export-raw', 'secondary', '', 'download')}<label class="button primary file-button">${icon('upload')} Zaxiradan tiklash<input type="file" id="import-file" accept=".json,application/json"></label>${btn('Qayta urinish', 'reload', 'secondary')}</div><div class="inline-error">${esc(loadError?.message)}</div></main>`;
+}
+function render() {
+  const focused = document.activeElement;
+  const focusId = focused?.id;
+  const selection = typeof focused?.selectionStart === 'number' ? [focused.selectionStart, focused.selectionEnd] : null;
+  if (loadError) { $('#app').innerHTML = recoveryPage(); return; }
+  const [page = 'home', id] = route();
+  document.body.classList.toggle('board-mode', page === 'board');
+  const views = { home: homePage, groups: groupsPage, group: () => groupPage(id), questions: questionsPage, interviews: interviewsPage, interview: () => runnerPage(id), results: () => resultsPage(id), backup: backupPage };
+  const section = ['interview', 'results', 'board'].includes(page) ? 'interviews' : page === 'group' ? 'groups' : page || 'home';
+  $('#app').innerHTML = page === 'board' ? boardPage(id) : shell((views[page || 'home'] || notFound)(), views[page || 'home'] ? section : 'home');
+  const labels = { home: 'Bosh sahifa', groups: 'Guruhlar', questions: 'Savollar banki', interviews: 'Interviewlar', backup: 'Zaxira nusxa' };
+  document.title = `${labels[section] || 'Reyting'} — Suhbat`;
+  if (focusId && document.getElementById(focusId)) { const next = document.getElementById(focusId); next.focus({ preventScroll: true }); if (selection) next.setSelectionRange(...selection); }
+}
+
+function closeModal() { $('dialog')?.close(); $('#modal-root').innerHTML = ''; confirmAction = null; }
+function modal(title, subtitle, body, wide = false) {
+  $('#modal-root').innerHTML = `<dialog class="modal ${wide ? 'wide' : ''}" aria-labelledby="modal-title"><div class="modal-header"><div><h2 id="modal-title">${title}</h2><p>${subtitle}</p></div>${iconBtn('Yopish', 'close-modal', '', 'close')}</div>${body}</dialog>`;
+  const dialog = $('dialog');
+  dialog.showModal();
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeModal(); });
+  dialog.addEventListener('click', event => { if (event.target === dialog) { const box = dialog.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeModal(); } });
+  const field = $('input:not([type="checkbox"]), textarea, select', dialog);
+  if (field) field.focus();
+}
+const formFooter = (label = 'Saqlash') => `<p class="form-error" role="alert"></p><div class="modal-footer">${btn('Bekor qilish', 'close-modal', 'secondary')}<button class="button primary" type="submit">${icon('check')}${label}</button></div>`;
+function confirmation(title, description, action, label = 'Tasdiqlash', danger = false) {
+  modal(title, '', `<div class="confirmation-body">${description}</div><div class="modal-footer">${btn('Bekor qilish', 'close-modal', 'secondary')}${btn(label, 'confirm', danger ? 'danger' : 'primary')}</div>`);
+  confirmAction = action;
+}
+function groupModal(id) {
+  const group = data().groups.find(g => g.id === id);
+  modal(group ? 'Guruhni tahrirlash' : 'Yangi guruh', 'Yangi bilimlar uchun kichik jamoa.', `<form data-form="group" data-id="${esc(id || '')}"><label class="field">Guruh nomi<input name="name" maxlength="100" required placeholder="Masalan: Frontend N24" value="${esc(group?.name || '')}"></label>${formFooter(group ? 'Saqlash' : 'Guruh yaratish')}</form>`);
+}
+function studentsModal(groupId) {
+  const group = data().groups.find(g => g.id === groupId && !g.archived);
+  if (!group) throw new Error('Faol guruhni tanlang.');
+  modal('O‘quvchilarni qo‘shish', `${esc(group.name)} guruhiga yangi a’zolar.`, `<form data-form="students" ${attrId(groupId)}><label class="field">Ism va familiyalar<textarea name="names" rows="7" maxlength="20000" required placeholder="Azizbek Karimov&#10;Madina Rasulova&#10;Sardor Aliyev"></textarea></label><p class="field-hint">Har qatorga bitta o‘quvchini yozing. Bir martada 200 tagacha ism qo‘shish mumkin.</p>${formFooter('O‘quvchilarni qo‘shish')}</form>`);
+}
+function studentModal(id) {
+  const student = data().students.find(s => s.id === id);
+  modal('O‘quvchi ismini tahrirlash', 'Oldingi interviewlardagi ism o‘zgarmaydi.', `<form data-form="student" ${attrId(id)}><label class="field">Ism va familiya<input name="name" maxlength="100" required value="${esc(student.name)}"></label>${formFooter()}</form>`);
+}
+function questionModal(id) {
+  const question = data().questions.find(q => q.id === id);
+  modal(question ? 'Savolni tahrirlash' : 'Yangi savol', 'Aniq savol yaxshi suhbatga yo‘l ochadi.', `<form data-form="question" data-id="${esc(id || '')}"><label class="field">Savol matni<textarea name="text" rows="6" maxlength="8000" required placeholder="Masalan: let va const o‘rtasidagi farq nima?">${esc(question?.text || '')}</textarea></label><div class="form-note">${icon('info')} To‘g‘ri javob — 1 ball. Javobni interview paytida o‘zingiz belgilaysiz.</div>${formFooter(question ? 'Saqlash' : 'Savolni qo‘shish')}</form>`);
+}
+function interviewModal(groupId) {
+  const groups = data().groups.filter(g => !g.archived && data().students.some(s => s.groupId === g.id && !s.archived));
+  if (!groups.length || !data().questions.length) {
+    modal('Avval suhbatga tayyorlanamiz', 'Interview uchun o‘quvchili guruh va kamida bitta savol kerak.', `<div class="prerequisites"><a href="#groups" class="setup-step"><span class="step-number ${groups.length ? 'complete' : ''}">${groups.length ? icon('check') : '1'}</span><div><strong>Guruh va o‘quvchilar</strong><p>${groups.length ? 'Tayyor' : 'Guruh yarating va unga o‘quvchilar qo‘shing'}</p></div>${icon('arrow')}</a><a href="#questions" class="setup-step"><span class="step-number ${data().questions.length ? 'complete' : ''}">${data().questions.length ? icon('check') : '2'}</span><div><strong>Savollar banki</strong><p>${data().questions.length ? 'Tayyor' : 'Kamida bitta savol qo‘shing'}</p></div>${icon('arrow')}</a></div>`);
+    return;
+  }
+  modal('Yangi interview', 'Barcha o‘quvchilarga bir xil savollar beriladi.', `<form data-form="interview"><label class="field">Interview nomi<input name="title" required maxlength="150" placeholder="Masalan: JavaScript asoslari"></label><div class="form-grid"><label class="field">Guruh<select name="groupId" required>${groups.map(g => `<option value="${esc(g.id)}" ${g.id === groupId ? 'selected' : ''}>${esc(g.name)} (${data().students.filter(s => s.groupId === g.id && !s.archived).length} o‘quvchi)</option>`).join('')}</select></label><label class="field">Interview oyi<input type="month" name="month" required value="${monthNow()}"></label></div><div class="question-picker-heading"><strong>Savollarni tanlang</strong><span id="selected-count">0 ta tanlandi</span></div><div class="picker-toolbar">${searchInput('picker-search', '', 'Savol qidirish…')}${btn('Barchasini tanlash', 'select-all-questions', 'text-button')}</div><div class="question-picker">${data().questions.map((q, n) => `<label class="pick-question"><input type="checkbox" name="questionIds" value="${esc(q.id)}"><span><small>${String(n + 1).padStart(2, '0')} · 1 BALL</small><span>${esc(q.text)}</span></span></label>`).join('')}</div><div class="form-note">${icon('shield')} Boshlanganda savollar va o‘quvchilar ro‘yxati shu interview uchun saqlab qo‘yiladi.</div>${formFooter('Interviewni boshlash')}</form>`, true);
+}
+function currentInterview() { return data().interviews.find(i => i.id === route()[1]); }
+function download(text, name) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+  const link = document.createElement('a'); link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function importBackup(file) {
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) throw new Error('Fayl 8 MB dan katta. Suhbat zaxira faylini tanlang.');
+  let incoming;
+  try { incoming = validateState(JSON.parse(await file.text())); }
+  catch { throw new Error('Faylni o‘qib bo‘lmadi. Yaroqli Suhbat JSON zaxirasini tanlang.'); }
+  confirmation('Zaxiradan tiklansinmi?', `<p>Faylda <strong>${incoming.groups.length} guruh</strong>, <strong>${incoming.students.length} o‘quvchi</strong>, <strong>${incoming.questions.length} savol</strong> va <strong>${incoming.interviews.length} interview</strong> bor.</p><div class="form-note warning">Mavjud ma’lumotlar almashtiriladi. Kerak bo‘lsa, avval ularning zaxirasini yuklab oling.</div>`, () => {
+    if (loadError) { localStorage.setItem(STORAGE_KEY, JSON.stringify(incoming)); store = new Store(localStorage); loadError = null; }
+    else store.replace(incoming);
+    closeModal(); navigate('home'); render(); toast('Zaxira muvaffaqiyatli tiklandi.');
+  }, 'Ma’lumotlarni tiklash', true);
+}
+function updateQuestionCount() {
+  const checkboxes = [...document.querySelectorAll('input[name="questionIds"]')];
+  $('#selected-count').textContent = `${checkboxes.filter(c => c.checked).length} ta tanlandi`;
+  $('[data-action="select-all-questions"]').textContent = checkboxes.every(c => c.checked) ? 'Tanlovni tozalash' : 'Barchasini tanlash';
+}
+
+document.addEventListener('submit', event => {
+  const form = event.target.closest('form[data-form]'); if (!form) return;
+  event.preventDefault();
+  const fields = new FormData(form); const id = form.dataset.id;
+  try {
+    switch (form.dataset.form) {
+      case 'group': {
+        const name = cleanText(fields.get('name'), 'Guruh nomi');
+        const groupId = id || uid();
+        commit(d => { if (id) d.groups.find(g => g.id === id).name = name; else d.groups.push({ id: groupId, name, archived: false }); });
+        closeModal(); navigate(`group/${groupId}`); toast(id ? 'Guruh nomi saqlandi.' : 'Yangi guruh yaratildi.'); break;
+      }
+      case 'students': {
+        const names = String(fields.get('names')).split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(s => cleanText(s, 'O‘quvchi ismi'));
+        if (!names.length || names.length > 200) throw new Error('1 tadan 200 tagacha o‘quvchi kiriting.');
+        commit(d => { if (!d.groups.some(g => g.id === id && !g.archived)) throw new Error('Guruh arxivlangan yoki topilmadi.'); names.forEach(name => d.students.push({ id: uid(), groupId: id, name, archived: false })); }, `${names.length} ta o‘quvchi qo‘shildi.`);
+        closeModal(); break;
+      }
+      case 'student': {
+        const name = cleanText(fields.get('name'), 'O‘quvchi ismi');
+        commit(d => { d.students.find(s => s.id === id).name = name; }, 'Ism saqlandi.'); closeModal(); break;
+      }
+      case 'question': {
+        const text = cleanText(fields.get('text'), 'Savol matni', 8000);
+        commit(d => { if (id) d.questions.find(q => q.id === id).text = text; else d.questions.push({ id: uid(), text }); }, id ? 'Savol saqlandi.' : 'Savol bankka qo‘shildi.'); closeModal(); break;
+      }
+      case 'interview': {
+        const i = commit(d => createInterview(d, { groupId: fields.get('groupId'), title: fields.get('title'), month: fields.get('month'), questionIds: fields.getAll('questionIds') }));
+        closeModal(); ui.review = false; navigate(`interview/${i.id}`); toast('Interview boshlandi. Omad!'); break;
+      }
+    }
+  } catch (error) { const area = $('.form-error', form); if (area) area.textContent = error.message; else toast(error.message, true); render(); }
+});
+
+document.addEventListener('click', async event => {
+  if (event.target.closest('.skip-link')) { event.preventDefault(); $('#main-content')?.focus(); return; }
+  const button = event.target.closest('[data-action]'); if (!button || button.disabled) return;
+  const id = button.dataset.id;
+  try {
+    switch (button.dataset.action) {
+      case 'toggle-menu': ui.menu = !ui.menu; render(); break;
+      case 'close-modal': closeModal(); break;
+      case 'confirm': if (confirmAction) await confirmAction(); break;
+      case 'new-group': groupModal(); break;
+      case 'edit-group': groupModal(id); break;
+      case 'add-students': studentsModal(id); break;
+      case 'edit-student': studentModal(id); break;
+      case 'archive-group': {
+        const group = data().groups.find(g => g.id === id);
+        confirmation(group.archived ? 'Guruh arxivdan chiqarilsinmi?' : 'Guruh arxivlansinmi?', `<p><strong>${esc(group.name)}</strong> ${group.archived ? 'yana faol guruhlar ro‘yxatida ko‘rinadi.' : 'uchun yangi interview ochilmaydi. Oldingi natijalar va davom etayotgan interviewlar saqlanadi.'}</p>`, () => { commit(d => { const g = d.groups.find(g => g.id === id); g.archived = !g.archived; }, 'Guruh holati yangilandi.'); closeModal(); }); break;
+      }
+      case 'archive-student': {
+        const student = data().students.find(s => s.id === id);
+        confirmation(student.archived ? 'O‘quvchi arxivdan chiqarilsinmi?' : 'O‘quvchi arxivlansinmi?', `<p><strong>${esc(student.name)}</strong> ${student.archived ? 'yangi interviewlarda qatnashadi.' : 'yangi interviewlarga qo‘shilmaydi. Oldingi natijalar saqlanadi.'}</p>`, () => { commit(d => { const s = d.students.find(s => s.id === id); s.archived = !s.archived; }, 'O‘quvchi holati yangilandi.'); closeModal(); }); break;
+      }
+      case 'new-question': questionModal(); break;
+      case 'edit-question': questionModal(id); break;
+      case 'delete-question': confirmation('Savol o‘chirilsinmi?', '<p>Savol bankdan o‘chiriladi. Avval boshlangan va yakunlangan interviewlarda uning nusxasi saqlanadi.</p>', () => { commit(d => { d.questions = d.questions.filter(q => q.id !== id); }, 'Savol o‘chirildi.'); closeModal(); }, 'O‘chirish', true); break;
+      case 'new-interview': interviewModal(button.dataset.group); break;
+      case 'select-all-questions': {
+        const checks = [...document.querySelectorAll('input[name="questionIds"]')]; const all = checks.every(c => c.checked);
+        checks.forEach(c => { c.checked = !all; }); updateQuestionCount(); break;
+      }
+      case 'filter-interviews': ui.interviewFilter = button.dataset.filter; render(); break;
+      case 'select-student': {
+        ui.review = false;
+        commit(d => { const i = d.interviews.find(i => i.id === currentInterview().id); const p = i.participants.find(p => p.id === id); i.cursor = { studentId: id, questionIndex: Math.max(0, p.answers.findIndex(a => a === null)) }; }); break;
+      }
+      case 'select-question': {
+        ui.review = true; commit(d => { const i = d.interviews.find(i => i.id === currentInterview().id); i.cursor.questionIndex = Number(button.dataset.index); }); break;
+      }
+      case 'review-answers': ui.review = true; render(); break;
+      case 'answer': {
+        const current = currentInterview(); const { studentId, questionIndex } = current.cursor;
+        const isLast = questionIndex === current.questions.length - 1;
+        if (isLast) ui.review = false;
+        commit(d => setAnswer(d.interviews.find(i => i.id === current.id), studentId, questionIndex, button.dataset.value === 'true'));
+        if (isLast && progress(currentInterview().participants.find(p => p.id === studentId)) !== 'done') toast('Oldingi javobsiz savollarni ham baholang.');
+        break;
+      }
+      case 'mark-absent': {
+        const i = currentInterview(); const studentId = i.cursor.studentId; const p = i.participants.find(p => p.id === studentId);
+        confirmation('O‘quvchi qatnashmadimi?', `<p><strong>${esc(p.name)}</strong> reytingga kiritilmaydi.${p.answers.some(a => a !== null) ? ' Uning shu interviewdagi belgilangan javoblari tozalanadi.' : ''}</p>`, () => { commit(d => setAbsent(d.interviews.find(i => i.id === id), studentId, true), 'Qatnashmadi deb belgilandi.'); closeModal(); }); break;
+      }
+      case 'restore-participant': {
+        const i = currentInterview(); ui.review = false;
+        commit(d => setAbsent(d.interviews.find(item => item.id === i.id), i.cursor.studentId, false), 'O‘quvchini baholash mumkin.'); break;
+      }
+      case 'next-student': {
+        const i = currentInterview(); const start = i.participants.findIndex(p => p.id === i.cursor.studentId);
+        const ordered = [...i.participants.slice(start + 1), ...i.participants.slice(0, start + 1)];
+        const next = ordered.find(p => ['pending', 'started'].includes(progress(p)));
+        if (!next) { toast('Barcha o‘quvchilar baholandi. Interviewni yakunlashingiz mumkin.'); $('[data-action="finish-interview"]').focus(); }
+        else { ui.review = false; commit(d => { d.interviews.find(item => item.id === i.id).cursor = { studentId: next.id, questionIndex: Math.max(0, next.answers.findIndex(a => a === null)) }; }); }
+        break;
+      }
+      case 'finish-interview': {
+        const i = currentInterview(); if (!canComplete(i)) throw new Error('Barcha o‘quvchilarni baholang.');
+        confirmation('Interview yakunlansinmi?', '<p>Natijalar saqlanadi va guruh reytingi ochiladi. Yakunlangandan keyin javoblarni o‘zgartirib bo‘lmaydi.</p>', () => { commit(d => finishInterview(d.interviews.find(item => item.id === i.id))); closeModal(); navigate(`results/${i.id}`); toast('Interview yakunlandi!'); }, 'Yakunlash va reytingni ochish'); break;
+      }
+      case 'open-board': navigate(`board/${id}`); break;
+      case 'fullscreen':
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+        else toast('Bu brauzer to‘liq ekran rejimini qo‘llamaydi.');
+        break;
+      case 'exit-board': if (document.fullscreenElement) await document.exitFullscreen(); navigate(`results/${id}`); break;
+      case 'export': download(store.export(), `suhbat-zaxira-${new Date().toISOString().slice(0, 10)}.json`); toast('Zaxira fayli tayyor.'); break;
+      case 'export-raw': { const raw = localStorage.getItem(STORAGE_KEY); if (raw === null) throw new Error('Saqlangan yozuv topilmadi.'); download(raw, 'suhbat-tiklash-uchun.json'); break; }
+      case 'reload': location.reload(); break;
+    }
+  } catch (error) { toast(error.message || 'Amalni bajarib bo‘lmadi.', true); render(); }
+});
+document.addEventListener('input', event => {
+  const bindings = { 'group-search': 'groupSearch', 'question-search': 'questionSearch', 'interview-search': 'interviewSearch' };
+  if (bindings[event.target.id]) { ui[bindings[event.target.id]] = event.target.value; render(); }
+  if (event.target.id === 'picker-search') {
+    const query = event.target.value.toLocaleLowerCase();
+    document.querySelectorAll('.pick-question').forEach(label => { label.hidden = !label.textContent.toLocaleLowerCase().includes(query); });
+  }
+});
+document.addEventListener('change', async event => {
+  if (event.target.id === 'show-archived') { ui.showArchived = event.target.checked; render(); }
+  if (event.target.name === 'questionIds') updateQuestionCount();
+  if (event.target.id === 'import-file') {
+    try { await importBackup(event.target.files[0]); } catch (error) { toast(error.message, true); }
+    event.target.value = '';
+  }
+});
+window.addEventListener('hashchange', () => { closeModal(); ui.menu = false; ui.review = false; render(); window.scrollTo(0, 0); });
+window.addEventListener('storage', event => {
+  if (event.key !== STORAGE_KEY && event.key !== null) return;
+  try { store = new Store(localStorage); loadError = null; closeModal(); render(); toast('Ma’lumotlar boshqa oynadan yangilandi.'); }
+  catch (error) { loadError = error; closeModal(); render(); }
+});
+render();

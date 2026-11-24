@@ -1,0 +1,16 @@
+{
+  "name": "suhbat-interview-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Oylik dasturlash interviewlari va guruh reytingi",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}
