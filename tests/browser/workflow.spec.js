@@ -51,15 +51,15 @@ test('Teacher can create records, grade, resume, correct, finish and present the
   await page.getByRole('button', { name: 'Tasdiqlash', exact: true }).click();
   await page.getByRole('button', { name: 'Interviewni yakunlash', exact: true }).click();
   await page.getByRole('button', { name: 'Yakunlash va reytingni ochish' }).click();
-  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
-  await expect(page.locator('.results-table tbody tr').first()).toContainText('Azizbek Karimov');
-  await expect(page.locator('.rank-1')).toHaveCount(2);
+  await expect(page.locator('.podium-winner')).toHaveCount(2);
+  await expect(page.locator('.podium-winner').first()).toContainText('Azizbek Karimov');
+  await expect(page.locator('.podium-place-1 .podium-winner')).toHaveCount(2);
   await expect(page.locator('.absent-note')).toContainText('Sardor Aliyev');
   await page.getByRole('button', { name: 'Doskada ko‘rsatish' }).click();
   await expect(page.locator('.board')).toBeVisible();
   await expect(page.locator('.sidebar')).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('.board-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('.board-results .podium-winner')).toHaveCount(2);
   await page.screenshot({ path: '.artifacts/leaderboard.png', fullPage: true });
   expect(errors).toEqual([]);
 });
@@ -137,7 +137,7 @@ test('Final results are read-only and all-absent interviews have no ranked rows'
   const d = fixture(); const i = createInterview(d, { groupId: 'g', title: 'Yakunlangan', month: '2026-11', questionIds: ['q1'] });
   i.participants.forEach(p => setAnswer(i, p.id, 0, true)); finishInterview(i);
   await seed(page, d); await page.goto(`/#interview/${i.id}`);
-  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('.podium-winner')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'To‘g‘ri', exact: true })).toHaveCount(0);
   i.participants.forEach(p => { p.absent = true; p.answers = [null]; });
   await seed(page, d); await page.goto(`/#results/${i.id}`);
