@@ -53,7 +53,7 @@ test('Teacher can create records, grade, resume, correct, finish and present the
   await page.getByRole('button', { name: 'Yakunlash va reytingni ochish' }).click();
   await expect(page.locator('.podium-winner')).toHaveCount(2);
   await expect(page.locator('.podium-winner').first()).toContainText('Azizbek Karimov');
-  await expect(page.locator('.podium-place-1 .podium-winner')).toHaveCount(2);
+  await expect(page.locator('.podium-place-1 .podium-winner')).toHaveCount(1);
   await expect(page.locator('.absent-note')).toContainText('Sardor Aliyev');
   await page.getByRole('button', { name: 'Doskada ko‘rsatish' }).click();
   await expect(page.locator('.board')).toBeVisible();

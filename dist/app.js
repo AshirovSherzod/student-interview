@@ -13,6 +13,8 @@ const icons = {
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  moon: '<path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 9 9 0 1 0 20.5 13Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
@@ -40,9 +42,13 @@ const iconBtn = (label, action, attrs = '', symbol = 'edit') => `<button type="b
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(s => [...s][0]).join('').toUpperCase();
 const avatar = (name, index = 0, cls = '') => `<span class="avatar tone-${index % 5} ${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
 const monthNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
-const monthLabel = month => new Date(`${month}-02T12:00:00`).toLocaleDateString('uz-UZ', { month: 'long', year: 'numeric' });
+const monthLabel = month => `${['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'][Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
 const dateLabel = date => new Date(date).toLocaleDateString('uz-UZ', { day: 'numeric', month: 'short', year: 'numeric' });
 const attrId = id => `data-id="${esc(id)}"`;
+function themeButton() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  return `<button type="button" class="button secondary theme-toggle" data-action="toggle-theme" aria-label="${dark ? 'Yorug‘ rejimga o‘tish' : 'Qorong‘i rejimga o‘tish'}" title="${dark ? 'Yorug‘ rejim' : 'Dark mode'}">${icon(dark ? 'sun' : 'moon')}<span>${dark ? 'Light' : 'Dark'}</span></button>`;
+}
 let store, loadError;
 try { store = new Store(localStorage); } catch (error) { loadError = error; }
 const ui = { groupSearch: '', questionSearch: '', interviewSearch: '', interviewFilter: 'all', showArchived: false, review: false, menu: false };
@@ -84,7 +90,7 @@ function shell(content, section) {
       <div class="sidebar-note"><div class="note-icon">${icon('spark')}</div><strong>Kichik qadamlar.<br>Katta natijalar.</strong><p>Har bir suhbat — yangi imkoniyat.</p><span class="note-decoration">{ }</span></div>
       <div class="sidebar-bottom"><a class="nav-link ${section === 'backup' ? 'active' : ''}" href="#backup">${icon('download')}<span>Zaxira nusxa</span></a><div class="profile">${avatar('Ustoz', 0)}<div><strong>O‘qituvchi</strong><span>Shaxsiy ish maydoni</span></div><span class="online-dot"></span></div></div>
     </aside>
-    <div class="main-shell"><header class="topbar"><div class="topbar-left">${iconBtn('Menyuni ochish', 'toggle-menu', 'class="mobile-menu"', 'menu')}<span class="breadcrumb">Ish maydoni <span>/</span> <strong>${({ home: 'Bosh sahifa', groups: 'Guruhlar', questions: 'Savollar banki', interviews: 'Interviewlar', backup: 'Zaxira nusxa' })[section]}</strong></span></div><div class="topbar-right"><span class="local-status"><span class="online-dot"></span>Shu brauzerda saqlanadi</span><span class="topbar-divider"></span>${avatar('Ustoz', 0, 'small')}</div></header>
+    <div class="main-shell"><header class="topbar"><div class="topbar-left">${iconBtn('Menyuni ochish', 'toggle-menu', 'class="mobile-menu"', 'menu')}<span class="breadcrumb">Ish maydoni <span>/</span> <strong>${({ home: 'Bosh sahifa', groups: 'Guruhlar', questions: 'Savollar banki', interviews: 'Interviewlar', backup: 'Zaxira nusxa' })[section]}</strong></span></div><div class="topbar-right">${themeButton()}<span class="local-status"><span class="online-dot"></span>Shu brauzerda saqlanadi</span><span class="topbar-divider"></span>${avatar('Ustoz', 0, 'small')}</div></header>
     <main id="main-content" class="main-content" tabindex="-1">${content}</main><footer class="footer"><span>Suhbat <span>·</span> O‘sishni birga kuzatamiz.</span><span>${icon('shield')} Ma’lumotlar shu brauzerda</span></footer></div></div>`;
 }
 function stats() {
@@ -203,17 +209,17 @@ function runnerPage(id) {
     <section class="panel live-panel"><div class="live-student"><div class="student-identity">${avatar(p.name, i.participants.indexOf(p))}<div><strong>${esc(p.name)}</strong><span>${answered}/${i.questions.length} savol baholandi</span></div></div>${!p.absent ? btn('Qatnashmadi', 'mark-absent', 'text-button', attrId(i.id)) : '<span class="pill">Qatnashmadi</span>'}</div>${questionContent}<div class="question-navigation"><div class="question-dots" aria-label="Savollar bo‘yicha o‘tish">${i.questions.map((q, n) => `<button class="question-dot ${p.answers[n] === true ? 'correct' : p.answers[n] === false ? 'incorrect' : ''} ${qIndex === n ? 'current' : ''}" data-action="select-question" data-index="${n}" aria-label="${n + 1}-savol${p.answers[n] === true ? ', to‘g‘ri' : p.answers[n] === false ? ', noto‘g‘ri' : ', javobsiz'}" ${p.absent ? 'disabled' : ''}>${n + 1}</button>`).join('')}</div><span class="saved-note">${icon('shield')} Avtomatik saqlanadi</span></div></section></div>`;
 }
 function resultsPodium(i, rows) {
-  const tied = rows.some((p, index) => index > 0 && p.rank === rows[index - 1].rank);
+  const tied = rows.some((p, index) => index > 0 && p.score === rows[index - 1].score);
   return `<section class="podium-stage" aria-label="Birinchi uch o‘rin"><div class="podium-confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="podium-title"><span>${icon('spark')} SUHBAT YULDUZLARI ${icon('spark')}</span><h3>Bilimingiz bilan porlang!</h3></div><div class="podium-lineup">${[1, 2, 3].map(rank => {
     const winners = rows.filter(p => p.rank === rank);
     return `<section class="podium-place podium-place-${rank} ${winners.length ? '' : 'podium-vacant'}" aria-label="${rank}-o‘rin" data-rank="${rank}"><div class="podium-contestants">${winners.length ? `<div class="podium-medal" aria-hidden="true">${rank === 1 ? icon('trophy') : icon('spark')}</div><div class="podium-winners">${winners.map(p => `<div class="podium-winner" data-student-id="${esc(p.id)}">${avatar(p.name, rank - 1)}<strong>${esc(p.name)}</strong></div>`).join('')}</div><div class="podium-score"><strong>${winners[0].score}<span> / ${i.questions.length} ball</span></strong><span>${winners[0].percentage}%</span></div>` : `<div class="podium-empty-medal" aria-hidden="true">${icon('trophy')}</div><p>Bu o‘rin<br>band emas</p>`}</div><div class="podium-block" aria-hidden="true"><span class="podium-position">${rank}</span><span class="podium-position-label">O‘RIN</span><span class="podium-block-star">✦</span></div></section>`;
-  }).join('')}</div><p class="podium-caption">${icon('users')}${tied ? 'Teng ball — teng o‘rin. Bir o‘rindagi bilimdonlar birga ko‘rsatiladi.' : 'Har bir javob — yangi marralar sari bir qadam.'}</p></section>`;
+  }).join('')}</div><p class="podium-caption">${icon('users')}${tied ? 'Ball teng bo‘lsa, o‘rinlar ismning alifbo tartibida belgilanadi.' : 'Har bir javob — yangi marralar sari bir qadam.'}</p></section>`;
 }
 function resultsTable(i, board = false) {
   const rows = leaderboard(i);
   if (!rows.length) return empty('users', 'Bu interviewda hech kim qatnashmadi', 'Qatnashmagan o‘quvchilar reytingga kiritilmaydi.');
   const remaining = rows.filter(p => p.rank > 3);
-  return resultsPodium(i, rows) + (remaining.length ? `<div class="remaining-heading"><h3>Qolgan qatnashchilar</h3><span>${remaining.length} o‘quvchi</span></div><div class="table-scroll"><table class="results-table ${board ? 'board-table' : ''}"><thead><tr><th scope="col">O‘rin</th><th scope="col">O‘quvchi</th><th scope="col">To‘g‘ri javoblar</th><th scope="col">Natija</th></tr></thead><tbody>${remaining.map(p => `<tr data-student-id="${esc(p.id)}"><td><span class="rank-badge rank-${p.rank}">${p.rank}</span></td><td><div class="table-person">${avatar(p.name, rows.indexOf(p))}<strong>${esc(p.name)}</strong></div></td><td><strong>${p.score}</strong><span class="muted"> / ${i.questions.length}</span></td><td><div class="result-percentage"><strong>${p.percentage}%</strong><div class="progress-track"><span style="width:${p.percentage}%"></span></div></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="podium-all">Barcha qatnashchilar podiumda. Barakalla!</p>');
+  return resultsPodium(i, rows) + (remaining.length ? `<div class="remaining-heading"><h3>Qolgan qatnashchilar</h3><span>${remaining.length} o‘quvchi</span></div><div class="table-scroll" tabindex="0" aria-label="Natijalar jadvali"><table class="results-table ${board ? 'board-table' : ''}"><thead><tr><th scope="col">O‘rin</th><th scope="col">O‘quvchi</th><th scope="col">To‘g‘ri javoblar</th><th scope="col">Natija</th></tr></thead><tbody>${remaining.map(p => `<tr data-student-id="${esc(p.id)}"><td><span class="rank-badge rank-${p.rank}">${p.rank}</span></td><td><div class="table-person">${avatar(p.name, rows.indexOf(p))}<strong>${esc(p.name)}</strong></div></td><td><strong>${p.score}</strong><span class="muted"> / ${i.questions.length}</span></td><td><div class="result-percentage"><strong>${p.percentage}%</strong><div class="progress-track"><span style="width:${p.percentage}%"></span></div></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="podium-all">Barcha qatnashchilar podiumda. Barakalla!</p>');
 }
 function resultsPage(id) {
   const i = data().interviews.find(i => i.id === id); if (!i) return notFound();
@@ -222,12 +228,13 @@ function resultsPage(id) {
   const average = rows.length ? Number((rows.reduce((sum, p) => sum + p.percentage, 0) / rows.length).toFixed(1)) : 0;
   return `<a class="back-link" href="#interviews">${icon('back')} Interviewlarga qaytish</a>${heading('MEHNATNING NATIJASI', esc(i.title), `${esc(i.groupName)} · ${esc(monthLabel(i.month))} · Yakunlandi: ${esc(dateLabel(i.completedAt))}`, btn('Doskada ko‘rsatish', 'open-board', 'primary', attrId(id), 'monitor'))}
     <div class="results-summary"><div><span class="stat-icon purple">${icon('users')}</span><p>Qatnashchilar<strong>${rows.length}<small> / ${i.participants.length} o‘quvchi</small></strong></p></div><div><span class="stat-icon orange">${icon('book')}</span><p>Savollar<strong>${i.questions.length}<small> ta savol</small></strong></p></div><div><span class="stat-icon green">${icon('trophy')}</span><p>Guruh o‘rtachasi<strong>${average}<small>%</small></strong></p></div></div>
-    <section class="panel"><div class="panel-heading"><div><h2>Guruh reytingi</h2><p>Har bir natija — keyingi qadam uchun imkoniyat.</p></div>${statusPill('completed')}</div>${resultsTable(i)}</section>${absent.length ? `<div class="absent-note">${icon('info')}<p><strong>Qatnashmaganlar (${absent.length}):</strong> ${absent.map(p => esc(p.name)).join(', ')}</p></div>` : ''}<div class="results-footnote">Teng ball — teng o‘rin. Yakunlangan natijalar o‘zgarmaydi.</div>`;
+    <section class="panel"><div class="panel-heading"><div><h2>Guruh reytingi</h2><p>Har bir natija — keyingi qadam uchun imkoniyat.</p></div>${statusPill('completed')}</div>${resultsTable(i)}</section>${absent.length ? `<div class="absent-note">${icon('info')}<p><strong>Qatnashmaganlar (${absent.length}):</strong> ${absent.map(p => esc(p.name)).join(', ')}</p></div>` : ''}<div class="results-footnote">Ball teng bo‘lsa, o‘rinlar ismning alifbo tartibida belgilanadi.</div>`;
 }
 function boardPage(id) {
   const i = data().interviews.find(i => i.id === id);
   if (!i || i.status !== 'completed') return shell(notFound(), 'interviews');
-  return `<main class="board" id="main-content" tabindex="-1"><header class="board-top"><a class="brand" href="#home"><span class="brand-mark">${icon('logo')}</span>suhbat<span class="brand-dot">.</span></a><div class="button-row">${btn('To‘liq ekran', 'fullscreen', 'secondary', '', 'expand')}${btn('Natijalarga qaytish', 'exit-board', 'secondary', attrId(id), 'close')}</div></header><div class="board-heading"><span class="pill purple">${icon('spark')} ${esc(monthLabel(i.month))}</span><h1>Bugunning bilimdonlari<span>✦</span></h1><p>${esc(i.groupName)} <span>·</span> ${esc(i.title)}</p></div><section class="board-results">${resultsTable(i, true)}</section><footer class="board-footer">${icon('spark')} Har biringiz kechagidan bir qadam oldindasiz.</footer></main>`;
+  const ranked = leaderboard(i);
+  return `<main class="board" id="main-content" tabindex="-1"><header class="board-top"><a class="brand" href="#home"><span class="brand-mark">${icon('logo')}</span>suhbat<span class="brand-dot">.</span></a><div class="button-row">${themeButton()}${btn('To‘liq ekran', 'fullscreen', 'secondary', '', 'expand')}${btn('Natijalarga qaytish', 'exit-board', 'secondary', attrId(id), 'close')}</div></header><div class="board-heading"><div class="board-headline"><span class="board-kicker">${icon('spark')} ${esc(monthLabel(i.month))} · NATIJALAR TAYYOR</span><h1>Bilim qahramonlari! <span>✦</span></h1><p>${esc(i.groupName)} <span>·</span> ${esc(i.title)}</p></div><div class="board-achievements"><span>${icon('users')}<strong>${ranked.length}</strong> bilimdon</span><span>${icon('code')}<strong>${i.questions.length}</strong> savol</span>${btn('Qarsaklar!', 'celebrate', 'primary', '', 'spark')}</div></div><section class="board-results">${resultsTable(i, true)}</section><footer class="board-footer">${icon('spark')} Bugungi harakat — ertangi katta yutuq!</footer></main>`;
 }
 function backupPage() {
   return `${heading('HAMMASI O‘Z QO‘LINGIZDA', 'Zaxira nusxa', 'Guruhlar, savollar va natijalaringizni asrab qo‘ying.')}<div class="storage-info">${icon('shield')}<div><strong>Ma’lumotlar faqat shu brauzerda saqlanadi</strong><p>Brauzer ma’lumotlari tozalansa, yozuvlar ham o‘chadi. Boshqa qurilmaga o‘tishdan oldin zaxira nusxasini yuklab oling.</p></div></div><div class="backup-grid"><section class="panel backup-card"><span class="big-icon purple">${icon('download')}</span><h2>Nusxasini saqlash</h2><p>Barcha guruhlar, o‘quvchilar, savollar va interviewlarni bitta JSON faylga yuklab oling.</p><div class="backup-stats"><span>${data().groups.length} guruh</span><span>${data().students.length} o‘quvchi</span><span>${data().interviews.length} interview</span></div>${btn('Zaxirani yuklab olish', 'export', 'primary', '', 'download')}</section><section class="panel backup-card"><span class="big-icon blue">${icon('upload')}</span><h2>Nusxadan tiklash</h2><p>Avval yuklab olingan Suhbat zaxira faylini tanlang. Fayl tekshirilgach, tiklashni tasdiqlaysiz.</p><div class="backup-caution">Tiklash mavjud ma’lumotlarni almashtiradi.</div><label class="button secondary file-button">${icon('upload')} JSON faylni tanlash<input type="file" id="import-file" accept=".json,application/json"></label></section></div>`;
@@ -348,6 +355,12 @@ document.addEventListener('click', async event => {
   const id = button.dataset.id;
   try {
     switch (button.dataset.action) {
+      case 'toggle-theme': window.SuhbatTheme.toggle(); break;
+      case 'celebrate': {
+        const board = $('.board'); if (!board) break;
+        board.classList.remove('celebrating'); void board.offsetWidth; board.classList.add('celebrating');
+        toast('Barakalla, bilimdonlar! Har biringizga qarsaklar!'); break;
+      }
       case 'toggle-menu': ui.menu = !ui.menu; render(); break;
       case 'close-modal': closeModal(); break;
       case 'confirm': if (confirmAction) await confirmAction(); break;
@@ -472,3 +485,5 @@ window.addEventListener('storage', event => {
   catch (error) { loadError = error; closeModal(); render(); }
 });
 render();
+
+window.addEventListener('suhbat-theme-change', () => { document.querySelectorAll('[data-action="toggle-theme"]').forEach(button => { const focused = button === document.activeElement; const holder = document.createElement('div'); holder.innerHTML = themeButton(); const next = holder.firstElementChild; button.replaceWith(next); if (focused) next.focus({ preventScroll: true }); }); });

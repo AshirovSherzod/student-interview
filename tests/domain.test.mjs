@@ -34,11 +34,11 @@ test('Unanswered questions block completion; absence explicitly removes a studen
   assert.equal(canComplete(i), true); assert.deepEqual(leaderboard(i), []);
   setAbsent(i, 's0', false); assert.equal(canComplete(i), false);
 });
-test('Equal scores use competition ranks, with alphabetical tie order', () => {
+test('Equal scores use alphabetical names to assign consecutive places', () => {
   const { i } = fixture();
   [[true, true, false], [true, true, false], [true, true, true], [false, false, false]].forEach((answers, n) => answers.forEach((a, q) => setAnswer(i, `s${n}`, q, a)));
   const ranking = leaderboard(i);
-  assert.deepEqual(ranking.map(r => r.rank), [1, 2, 2, 4]);
+  assert.deepEqual(ranking.map(r => r.rank), [1, 2, 3, 4]);
   assert.deepEqual(ranking.map(r => r.name), ['Sardor', 'Aziz', 'Madina', 'Lola']);
 });
 test('Question and participant snapshots survive edits, deletions and archives', () => {

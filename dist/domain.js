@@ -36,12 +36,8 @@ export function leaderboard(interview) {
   const rows = interview.participants
     .filter((p) => progress(p) === "done")
     .map((p) => ({ ...p, score: score(p), percentage: percentage(p) }))
-    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "uz"));
-  let rank = 0;
-  return rows.map((row, index) => {
-    if (index === 0 || row.score !== rows[index - 1].score) rank = index + 1;
-    return { ...row, rank };
-  });
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "uz", { sensitivity: 'base' }));
+  return rows.map((row, index) => ({ ...row, rank: index + 1 }));
 }
 export function createInterview(data, { groupId, title, month, questionIds }) {
   const group = data.groups.find((g) => g.id === groupId && !g.archived);
