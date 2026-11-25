@@ -233,3 +233,39 @@ html[data-theme="dark"] .group-question-set { border-color:var(--border); }
   .question-set-actions { justify-content:flex-end; }
   .group-question-set { padding:0 14px 15px; }
 }
+
+.question-topic-field { display:grid; grid-template-columns:80px minmax(0,1fr) auto; align-items:center; gap:10px; margin:12px 0; font-size:10px; color:var(--text-soft); }
+.question-topic-field select { min-width:0; width:100%; border:1px solid var(--border); border-radius:8px; padding:9px 11px; background:var(--surface); color:var(--ink); font-size:11px; }
+.question-topic-field small { color:var(--muted); }
+.question-topic-label { color:#8d75b6 !important; letter-spacing:0 !important; }
+.question-topic-label.missing { color:#bb7d56 !important; }
+.topic-warning { margin-top:8px; color:#ad744e; font-size:10px; }
+.student-reports { margin-top:28px; }
+.student-reports > .panel-heading { padding:0 0 14px; }
+.student-report-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; }
+.student-topic-report { min-width:0; padding:19px; background:var(--surface); border:1px solid var(--border); border-radius:13px; box-shadow:var(--shadow); }
+.report-student-heading { display:flex; align-items:center; gap:11px; }
+.report-student-heading h3 { font-size:14px; overflow-wrap:anywhere; }
+.report-student-heading p { margin-top:4px; color:var(--muted); font-size:10px; }
+.topic-report-stats { display:flex; gap:7px; flex-wrap:wrap; margin:15px 0; }
+.topic-report-stats span { padding:7px 9px; border-radius:8px; background:var(--surface-raised); color:var(--text-soft); font-size:9px; }
+.topic-report-stats strong { color:var(--purple); font-size:13px; margin-right:3px; }
+.topic-report-stats .needs-review-count strong { color:#c17662; }
+.topic-report-columns { display:grid; grid-template-columns:1fr 1fr; gap:11px; }
+.topic-report-columns > div { min-width:0; padding:11px; border:1px solid var(--border); border-radius:9px; }
+.topic-report-columns h4 { font-size:10px; line-height:1.5; }
+.topic-report-columns ul { padding-left:16px; margin:8px 0 0; font-size:10px; line-height:1.6; }
+.topic-report-columns li { margin:3px 0; overflow-wrap:anywhere; }
+.topic-report-columns li small,.topic-report-columns .empty-topic { color:var(--muted); font-size:9px; }
+.extra-lesson-callout { margin-top:11px; padding:10px 12px; border-radius:8px; background:#fff5e6; color:#9c693e; font-size:10px; line-height:1.6; }
+.teacher-note-form { margin-top:14px; padding-top:13px; border-top:1px solid var(--border); }
+.teacher-note-form .field { margin:0; }
+.teacher-note-form .field textarea { min-height:72px; font-size:11px; }
+.report-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:10px; }
+.report-actions .button { min-height:34px; padding:8px 11px; font-size:10px; }
+html[data-theme="dark"] .extra-lesson-callout { background:#443529; color:#e3b58d; }
+html[data-theme="dark"] .question-topic-label.missing { color:#efb18b !important; }
+@media (max-width:760px) {
+  .student-report-grid { grid-template-columns:1fr; }
+  .question-topic-field { grid-template-columns:1fr; gap:6px; }
+}

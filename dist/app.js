@@ -1,4 +1,4 @@
-import { uid, cleanText, progress, score, percentage, leaderboard, createInterview, setAnswer, setAbsent, finishInterview, canComplete, validateState } from './domain.js';
+import { uid, cleanText, progress, score, percentage, leaderboard, topicMastery, createInterview, setAnswer, setAbsent, finishInterview, canComplete, validateState } from './domain.js';
 import { Store, STORAGE_KEY } from './store.js';
 import { QuestionDraft } from './question-editor.js';
 
@@ -155,8 +155,8 @@ function questionsPage() {
       <div class="toolbar builder-toolbar">${searchInput('question-search', ui.questionSearch, 'Savol matnidan qidirish…')}<span id="builder-count" class="muted">${draft.rows.filter(q => q.text.trim()).length} ta savol tayyor</span></div>
       <div class="question-cards">${visible.map(q => {
         const n = draft.rows.indexOf(q) + 1;
-        const changed = !draft.base.some(saved => saved.id === q.id && saved.text === q.text.trim());
-        return `<article class="question-editor-card" data-question-card="${esc(q.id)}"><div class="editor-card-heading"><label for="question-${esc(q.id)}"><span class="question-number">${String(n).padStart(2, '0')}</span>${n}-savol</label><span class="editor-card-state ${changed ? 'unsaved' : ''}">${changed ? 'Qoralama' : 'Saqlangan'}</span></div><textarea id="question-${esc(q.id)}" class="question-editor-input" data-question-id="${esc(q.id)}" rows="3" maxlength="8000" placeholder="Savolingizni shu yerga yozing…" aria-describedby="builder-help">${esc(q.text)}</textarea><div class="editor-card-footer"><span>${icon('chat')} Og‘zaki javob <span class="dot-separator">·</span> 1 ball</span><div class="row-actions">${iconBtn('Shu savoldan keyin qo‘shish', 'insert-question', attrId(q.id), 'plus')}${iconBtn('Savolni nusxalash', 'duplicate-question', attrId(q.id), 'copy')}${iconBtn('Savolni olib tashlash', 'remove-question', attrId(q.id), 'trash')}</div></div></article>`;
+        const changed = !draft.base.some(saved => saved.id === q.id && saved.text === q.text.trim() && (saved.topicId || null) === (q.topicId || null));
+        return `<article class="question-editor-card" data-question-card="${esc(q.id)}"><div class="editor-card-heading"><label for="question-${esc(q.id)}"><span class="question-number">${String(n).padStart(2, '0')}</span>${n}-savol</label><span class="editor-card-state ${changed ? 'unsaved' : ''}">${changed ? 'Qoralama' : 'Saqlangan'}</span></div><textarea id="question-${esc(q.id)}" class="question-editor-input" data-question-id="${esc(q.id)}" rows="3" maxlength="8000" placeholder="Savolingizni shu yerga yozing…" aria-describedby="builder-help">${esc(q.text)}</textarea>${questionTopicSelect(q, ui.activeQuestionSetId)}<div class="editor-card-footer"><span>${icon('chat')} Og‘zaki javob <span class="dot-separator">·</span> 1 ball</span><div class="row-actions">${iconBtn('Shu savoldan keyin qo‘shish', 'insert-question', attrId(q.id), 'plus')}${iconBtn('Savolni nusxalash', 'duplicate-question', attrId(q.id), 'copy')}${iconBtn('Savolni olib tashlash', 'remove-question', attrId(q.id), 'trash')}</div></div></article>`;
       }).join('') || empty('search', 'Mos savol topilmadi', 'Qidiruv matnini o‘zgartiring yoki yangi savol qo‘shing.')}</div>
       ${btn('Yana savol qo‘shish', 'new-question', 'add-question-card', '', 'plus')}
       <p id="builder-help" class="builder-help">${icon('info')} Bo‘sh yangi kartochkalar saqlanmaydi. Ctrl + Enter — keyingi savol.</p>
@@ -172,7 +172,7 @@ function getQuestionDraft() {
     try { storage = sessionStorage; } catch { /* The editor still works in memory. */ }
     const defaultSet = data().questionSets[0];
     const draftKey = defaultSet?.id === setId && defaultSet.name === 'Umumiy savollar' ? 'suhbat.question-draft.v1' : 'suhbat.question-draft.v1.' + (setId || 'none');
-    questionDraft = new QuestionDraft(data().questions.filter(q => q.setId === setId).map(({ id, text }) => ({ id, text })), storage, draftKey);
+    questionDraft = new QuestionDraft(data().questions.filter(q => q.setId === setId).map(({ id, text, topicId }) => ({ id, text, topicId: topicId || null })), storage, draftKey);
   }
   return questionDraft;
 }
@@ -183,7 +183,7 @@ function updateBuilderStatus() {
   $('#builder-count').textContent = `${draft.rows.filter(q => q.text.trim()).length} ta savol tayyor`;
   $('#builder-draft-note').textContent = draft.persisted ? 'Qoralama shu oynada saqlanadi, sahifa yangilansa ham tiklanadi.' : 'Qoralamani saqlab bo‘lmadi. Bu oynani yopmang.';
   $('[data-action="save-questions"]').disabled = !draft.dirty;
-  $('[data-action="reset-questions"]').disabled = !draft.dirty && JSON.stringify(draft.base) === JSON.stringify(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text }) => ({ id, text })));
+  $('[data-action="reset-questions"]').disabled = !draft.dirty && JSON.stringify(draft.base) === JSON.stringify(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text, topicId }) => ({ id, text, topicId: topicId || null })));
 }
 function focusQuestion(id) {
   const field = document.getElementById(`question-${id}`);
@@ -194,7 +194,7 @@ function focusQuestion(id) {
 function addQuestion(afterId, duplicate = false) {
   const draft = getQuestionDraft();
   const text = duplicate ? draft.rows.find(q => q.id === afterId)?.text || '' : '';
-  const id = draft.add(afterId, text);
+  const id = draft.add(afterId, text, duplicate);
   ui.questionSearch = '';
   render();
   focusQuestion(id);
@@ -237,6 +237,31 @@ function resultsTable(i, board = false) {
   const remaining = rows.filter(p => p.rank > 3);
   return resultsPodium(i, rows) + (remaining.length ? `<div class="remaining-heading"><h3>Qolgan qatnashchilar</h3><span>${remaining.length} o‘quvchi</span></div><div class="table-scroll" tabindex="0" aria-label="Natijalar jadvali"><table class="results-table ${board ? 'board-table' : ''}"><thead><tr><th scope="col">O‘rin</th><th scope="col">O‘quvchi</th><th scope="col">To‘g‘ri javoblar</th><th scope="col">Natija</th></tr></thead><tbody>${remaining.map(p => `<tr data-student-id="${esc(p.id)}"><td><span class="rank-badge rank-${p.rank}">${p.rank}</span></td><td><div class="table-person">${avatar(p.name, rows.indexOf(p))}<strong>${esc(p.name)}</strong></div></td><td><strong>${p.score}</strong><span class="muted"> / ${i.questions.length}</span></td><td><div class="result-percentage"><strong>${p.percentage}%</strong><div class="progress-track"><span style="width:${p.percentage}%"></span></div></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="podium-all">Barcha qatnashchilar podiumda. Barakalla!</p>');
 }
+function studentTopicReports(interview) {
+  const participants = interview.participants.filter(participant => !participant.absent && progress(participant) === 'done');
+  if (!participants.length) return '';
+  const cards = participants.map((participant, index) => {
+    const report = topicMastery(interview, participant);
+    const mastered = report.mastered.map(topic => '<li>' + esc(topic.name) + '</li>').join('') || '<li class="empty-topic">' + (report.topics.length ? 'Yaxshi o‘zlashtirilgan mavzu yo‘q' : 'Savollarga mavzu biriktirilmagan') + '</li>';
+    const needsReview = report.needsReview.map(topic => '<li>' + esc(topic.name) + ' <small>' + topic.correct + '/' + topic.total + ' to‘g‘ri</small></li>').join('') || '<li class="empty-topic">' + (report.topics.length ? 'Takrorlash kerak bo‘lgan mavzu yo‘q' : 'Mavzular belgilangandan keyin tahlil chiqadi') + '</li>';
+    const noteForm = '<form class="teacher-note-form" data-form="teacher-note" data-id="' + esc(participant.id) + '" data-interview-id="' + esc(interview.id) + '"><label class="field">Ustoz izohi<textarea name="teacherNote" maxlength="2000" rows="3" placeholder="Bolaning ishtiroki, kuchli tomoni yoki tavsiyangiz…">' + esc(participant.teacherNote || '') + '</textarea></label><div class="report-actions"><button class="button secondary" type="submit">Izohni saqlash</button>' + btn('PDF / chop etish', 'print-student-report', 'primary', 'data-id="' + esc(participant.id) + '" data-interview-id="' + esc(interview.id) + '"', 'download') + '</div></form>';
+    return '<article class="student-topic-report"><div class="report-student-heading">' + avatar(participant.name, index) + '<div><h3>' + esc(participant.name) + '</h3><p>' + score(participant) + '/' + interview.questions.length + ' to‘g‘ri javob · ' + report.topics.length + ' mavzu tahlil qilindi</p></div></div><div class="topic-report-stats"><span><strong>' + report.topics.length + '</strong> o‘tilgan</span><span><strong>' + report.mastered.length + '</strong> yaxshi o‘zlashtirgan</span><span class="needs-review-count"><strong>' + report.needsReview.length + '</strong> takrorlaydi</span></div><div class="topic-report-columns"><div><h4>Yaxshi o‘zlashtirgan mavzular</h4><ul>' + mastered + '</ul></div><div><h4>Takrorlash kerak</h4><ul>' + needsReview + '</ul></div></div>' + (report.needsReview.length ? '<p class="extra-lesson-callout">Bu mavzularni mustahkamlash uchun bolani qo‘shimcha darsga taklif qiling.</p>' : '') + noteForm + '</article>';
+  }).join('');
+  return '<section class="student-reports"><div class="panel-heading"><div><h2>O‘quvchilar uchun mavzu hisobotlari</h2><p>Har bir bolaga izoh qoldiring va alohida PDF tayyorlang. Mavzu bo‘yicha 80% va undan yuqori natija yaxshi o‘zlashtirilgan hisoblanadi.</p></div></div><div class="student-report-grid">' + cards + '</div></section>';
+}
+function printStudentReport(interviewId, participantId) {
+  const interview = data().interviews.find(item => item.id === interviewId);
+  const participant = interview?.participants.find(item => item.id === participantId);
+  if (!interview || !participant || participant.absent) throw new Error('Hisobot uchun o‘quvchi topilmadi.');
+  const report = topicMastery(interview, participant);
+  const list = topics => topics.length ? '<ul>' + topics.map(topic => '<li><span>' + esc(topic.name) + '</span><small>' + topic.correct + '/' + topic.total + ' to‘g‘ri javob</small></li>').join('') + '</ul>' : '<p class="empty">' + (report.topics.length ? 'Mavzu yo‘q.' : 'Bu suhbatdagi savollarga mavzu biriktirilmagan.') + '</p>';
+  const recommendation = report.needsReview.length ? '<section class="recommendation"><h2>Qo‘shimcha dars tavsiyasi</h2><p>Quyidagi mavzularni mustahkamlash uchun qo‘shimcha darsga kelishingizni so‘raymiz.</p>' + list(report.needsReview) + '</section>' : '<section class="recommendation success"><h2>Ajoyib natija!</h2><p>Takrorlash kerak bo‘lgan mavzu aniqlanmadi. Hozircha qo‘shimcha dars talab qilinmaydi.</p></section>';
+  const html = '<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>' + esc(participant.name) + ' — mavzu hisoboti</title><style>@page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:14px Arial,sans-serif;color:#28243a;line-height:1.55;margin:0}.brand{color:#7552d8;font-size:12px;font-weight:bold;letter-spacing:2px}.top{border-bottom:2px solid #eee8f8;padding-bottom:18px;margin-bottom:23px}h1{font-size:25px;margin:12px 0 5px}h2{font-size:16px;margin:0 0 8px}.meta{color:#777186;font-size:12px}.stats{display:flex;gap:12px;margin:22px 0}.stats div{flex:1;background:#f7f4fc;border:1px solid #ebe5f6;border-radius:10px;padding:14px}.stats strong{display:block;font-size:25px;color:#7154c9}.stats span{font-size:11px;color:#716b7e}.lists{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:22px 0}.lists section,.note,.recommendation{border:1px solid #eee9f5;border-radius:10px;padding:16px}.lists ul,.recommendation ul{margin:10px 0 0;padding-left:19px}.lists li{margin:6px 0}.lists small,.recommendation small{display:block;color:#777186;font-size:10px}.note{min-height:90px;white-space:pre-wrap}.recommendation{background:#fff8e9;border-color:#f4dfb8;margin-top:16px}.recommendation.success{background:#eef8f3;border-color:#d9eee3}.recommendation p{margin:4px 0;color:#5e566d}.empty{color:#777186;font-size:12px}.footer{margin-top:28px;padding-top:12px;border-top:1px solid #eee9f5;color:#8a8296;font-size:10px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body><header class="top"><div class="brand">SUHBAT · O‘QUVCHI HISOBOTI</div><h1>' + esc(participant.name) + '</h1><div class="meta">' + esc(interview.groupName) + ' · ' + esc(interview.title) + ' · ' + esc(monthLabel(interview.month)) + '</div></header><div class="stats"><div><strong>' + report.topics.length + '</strong><span>O‘tilgan mavzu</span></div><div><strong>' + report.mastered.length + '</strong><span>Yaxshi o‘zlashtirilgan</span></div><div><strong>' + report.needsReview.length + '</strong><span>Takrorlash kerak</span></div></div><div class="lists"><section><h2>Yaxshi o‘zlashtirgan mavzular</h2>' + list(report.mastered) + '</section><section><h2>Takrorlash kerak bo‘lgan mavzular</h2>' + list(report.needsReview) + '</section></div>' + recommendation + '<section style="margin-top:18px"><h2>O‘qituvchining izohi</h2><div class="note">' + (participant.teacherNote ? esc(participant.teacherNote) : 'Izoh qoldirilmagan.') + '</div></section><footer class="footer">Hisobot interview javoblari asosida tayyorlandi. Mavzular 80% va undan yuqori to‘g‘ri javobda o‘zlashtirilgan deb hisoblanadi.</footer></body></html>';
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) throw new Error('PDF oynasi ochilmadi. Brauzerda yangi oyna ochishga ruxsat bering.');
+  printWindow.addEventListener('load', () => printWindow.print(), { once: true });
+  printWindow.document.open(); printWindow.document.write(html); printWindow.document.close();
+}
 function resultsPage(id) {
   const i = data().interviews.find(i => i.id === id); if (!i) return notFound();
   if (i.status !== 'completed') return runnerPage(id);
@@ -244,7 +269,7 @@ function resultsPage(id) {
   const average = rows.length ? Number((rows.reduce((sum, p) => sum + p.percentage, 0) / rows.length).toFixed(1)) : 0;
   return `<a class="back-link" href="#interviews">${icon('back')} Interviewlarga qaytish</a>${heading('MEHNATNING NATIJASI', esc(i.title), `${esc(i.groupName)} · ${esc(monthLabel(i.month))} · Yakunlandi: ${esc(dateLabel(i.completedAt))}`, btn('Doskada ko‘rsatish', 'open-board', 'primary', attrId(id), 'monitor'))}
     <div class="results-summary"><div><span class="stat-icon purple">${icon('users')}</span><p>Qatnashchilar<strong>${rows.length}<small> / ${i.participants.length} o‘quvchi</small></strong></p></div><div><span class="stat-icon orange">${icon('book')}</span><p>Savollar<strong>${i.questions.length}<small> ta savol</small></strong></p></div><div><span class="stat-icon green">${icon('trophy')}</span><p>Guruh o‘rtachasi<strong>${average}<small>%</small></strong></p></div></div>
-    <section class="panel"><div class="panel-heading"><div><h2>Guruh reytingi</h2><p>Har bir natija — keyingi qadam uchun imkoniyat.</p></div>${statusPill('completed')}</div>${resultsTable(i)}</section>${absent.length ? `<div class="absent-note">${icon('info')}<p><strong>Qatnashmaganlar (${absent.length}):</strong> ${absent.map(p => esc(p.name)).join(', ')}</p></div>` : ''}<div class="results-footnote">Ball teng bo‘lsa, o‘rinlar ismning alifbo tartibida belgilanadi.</div>`;
+    <section class="panel"><div class="panel-heading"><div><h2>Guruh reytingi</h2><p>Har bir natija — keyingi qadam uchun imkoniyat.</p></div>${statusPill('completed')}</div>${resultsTable(i)}</section>${absent.length ? `<div class="absent-note">${icon('info')}<p><strong>Qatnashmaganlar (${absent.length}):</strong> ${absent.map(p => esc(p.name)).join(', ')}</p></div>` : ''}${studentTopicReports(i)}<div class="results-footnote">Ball teng bo‘lsa, o‘rinlar ismning alifbo tartibida belgilanadi.</div>`;
 }
 function boardPage(id) {
   const i = data().interviews.find(i => i.id === id);
@@ -291,12 +316,17 @@ function confirmation(title, description, action, label = 'Tasdiqlash', danger =
 }
 function questionSetModal(id) {
   const set = data().questionSets.find(item => item.id === id);
-  const title = set ? 'To‘plam nomini o‘zgartirish' : 'Yangi savol to‘plami';
-  modal(title, 'Masalan: JavaScript asoslari yoki HTML va CSS.', '<form data-form="question-set" data-id="' + esc(id || '') + '"><label class="field">To‘plam nomi<input name="name" maxlength="100" required placeholder="Masalan: JavaScript asoslari" value="' + esc(set?.name || '') + '"></label>' + formFooter(set ? 'Nomini saqlash' : 'To‘plam yaratish') + '</form>');
+  const title = set ? 'To‘plam va mavzularni tahrirlash' : 'Yangi savol to‘plami';
+  const topicNames = (set?.topics || []).map(topic => topic.name).join('\n');
+  modal(title, 'Har bir mavzuni yangi qatordan yozing. Keyin har savolga bittadan mavzu biriktiring.', '<form data-form="question-set" data-id="' + esc(id || '') + '"><label class="field">To‘plam nomi<input name="name" maxlength="100" required placeholder="Masalan: JavaScript asoslari" value="' + esc(set?.name || '') + '"></label><label class="field">O‘tilgan mavzular<textarea name="topics" rows="7" maxlength="5000" placeholder="O‘zgaruvchilar&#10;Shart operatorlari&#10;Sikllar">' + esc(topicNames) + '</textarea></label><p class="field-hint">Bitta qatorda bitta mavzu. Bir to‘plamga 50 tagacha mavzu kiritish mumkin.</p>' + formFooter(set ? 'Saqlash' : 'To‘plam yaratish') + '</form>');
 }
 function questionSetBar() {
   const sets = data().questionSets;
-  return '<div class="question-set-bar"><div class="question-set-tabs" role="tablist" aria-label="Savol to‘plamlari">' + sets.map(set => '<button type="button" class="question-set-tab ' + (set.id === ui.activeQuestionSetId ? 'selected' : '') + '" data-action="select-question-set" data-id="' + esc(set.id) + '" role="tab" aria-selected="' + (set.id === ui.activeQuestionSetId) + '"><span>' + icon('book') + esc(set.name) + '</span><small>' + data().questions.filter(q => q.setId === set.id).length + '</small></button>').join('') + '</div><div class="question-set-actions">' + iconBtn('To‘plam nomini o‘zgartirish', 'edit-question-set', 'data-id="' + esc(ui.activeQuestionSetId) + '"') + btn('Savol qo‘shish', 'new-question', 'primary', '', 'plus') + '</div></div>';
+  return '<div class="question-set-bar"><div class="question-set-tabs" role="tablist" aria-label="Savol to‘plamlari">' + sets.map(set => '<button type="button" class="question-set-tab ' + (set.id === ui.activeQuestionSetId ? 'selected' : '') + '" data-action="select-question-set" data-id="' + esc(set.id) + '" role="tab" aria-selected="' + (set.id === ui.activeQuestionSetId) + '"><span>' + icon('book') + esc(set.name) + '</span><small>' + data().questions.filter(q => q.setId === set.id).length + '</small></button>').join('') + '</div><div class="question-set-actions">' + iconBtn('To‘plam va mavzularni tahrirlash', 'edit-question-set', 'data-id="' + esc(ui.activeQuestionSetId) + '"') + btn('Savol qo‘shish', 'new-question', 'primary', '', 'plus') + '</div></div>';
+}
+function questionTopicSelect(question, setId) {
+  const topics = data().questionSets.find(set => set.id === setId)?.topics || [];
+  return '<div class="question-topic-field"><label for="topic-' + esc(question.id) + '">Mavzu</label><select id="topic-' + esc(question.id) + '" data-question-topic data-question-id="' + esc(question.id) + '"><option value="">Mavzuni tanlang</option>' + topics.map(topic => '<option value="' + esc(topic.id) + '" ' + (topic.id === question.topicId ? 'selected' : '') + '>' + esc(topic.name) + '</option>').join('') + '</select>' + (topics.length ? '' : '<small>Avval to‘plamga mavzular kiriting.</small>') + '</div>';
 }
 function groupModal(id) {
   const group = data().groups.find(g => g.id === id);
@@ -329,10 +359,11 @@ function interviewModal(groupId) {
   const initialGroup = groups.find(g => g.id === groupId) || groups[0];
   const selectedSetId = sets.some(set => set.id === initialGroup.questionSetId) ? initialGroup.questionSetId : sets[0].id;
   const selectedQuestions = data().questions.filter(q => q.setId === selectedSetId);
-  const questionRows = selectedQuestions.map((q, n) => '<label class="pick-question"><input type="checkbox" name="questionIds" value="' + esc(q.id) + '"><span><small>' + String(n + 1).padStart(2, '0') + ' · 1 BALL</small><span>' + esc(q.text) + '</span></span></label>').join('');
+  const questionRows = selectedQuestions.map((q, n) => { const topic = data().questionSets.find(set => set.id === selectedSetId)?.topics?.find(item => item.id === q.topicId); return '<label class="pick-question"><input type="checkbox" name="questionIds" value="' + esc(q.id) + '"><span><small>' + String(n + 1).padStart(2, '0') + ' · 1 BALL</small><span>' + esc(q.text) + '</span><small class="question-topic-label ' + (topic ? '' : 'missing') + '">' + (topic ? esc(topic.name) : 'Mavzu biriktirilmagan') + '</small></span></label>'; }).join('');
+  const missingTopicCount = selectedQuestions.filter(q => !q.topicId).length;
   const groupOptions = groups.map(g => '<option value="' + esc(g.id) + '" ' + (g.id === initialGroup.id ? 'selected' : '') + '>' + esc(g.name) + ' (' + data().students.filter(s => s.groupId === g.id && !s.archived).length + ' o‘quvchi)</option>').join('');
   const setOptions = sets.map(set => '<option value="' + esc(set.id) + '" ' + (set.id === selectedSetId ? 'selected' : '') + '>' + esc(set.name) + ' (' + data().questions.filter(q => q.setId === set.id).length + ' savol)</option>').join('');
-  const html = '<form data-form="interview"><label class="field">Interview nomi<input name="title" required maxlength="150" placeholder="Masalan: JavaScript asoslari"></label><div class="form-grid"><label class="field">Guruh<select name="groupId" required>' + groupOptions + '</select></label><label class="field">Interview oyi<input type="month" name="month" required value="' + monthNow() + '"></label></div><label class="field">Savol to‘plami<select name="questionSetId" required>' + setOptions + '</select></label><div class="question-picker-heading"><strong>Savollarni tanlang</strong><span id="selected-count">0 ta tanlandi</span></div><div class="picker-toolbar">' + searchInput('picker-search', '', 'Savol qidirish') + btn('Barchasini tanlash', 'select-all-questions', 'text-button') + '</div><div class="question-picker">' + questionRows + '</div><div class="form-note">' + icon('shield') + ' Tanlangan to‘plam guruhga biriktiriladi. Interview boshlanganda savollar nusxalanadi.</div>' + formFooter('Interviewni boshlash') + '</form>';
+  const html = '<form data-form="interview"><label class="field">Interview nomi<input name="title" required maxlength="150" placeholder="Masalan: JavaScript asoslari"></label><div class="form-grid"><label class="field">Guruh<select name="groupId" required>' + groupOptions + '</select></label><label class="field">Interview oyi<input type="month" name="month" required value="' + monthNow() + '"></label></div><label class="field">Savol to‘plami<select name="questionSetId" required>' + setOptions + '</select></label><div class="question-picker-heading"><strong>Savollarni tanlang</strong><span id="selected-count">0 ta tanlandi</span></div><div class="picker-toolbar">' + searchInput('picker-search', '', 'Savol qidirish') + btn('Barchasini tanlash', 'select-all-questions', 'text-button') + '</div><div class="question-picker">' + questionRows + '</div><div class="form-note">' + icon('shield') + ' Tanlangan to‘plam guruhga biriktiriladi. Interview boshlanganda savollar nusxalanadi.' + (missingTopicCount ? '<p class="topic-warning">' + missingTopicCount + ' ta savolga mavzu belgilanmagan. Ularni tanlasangiz interview boshlanmaydi; savollar bankida mavzu biriktiring.</p>' : '') + '</div>' + formFooter('Interviewni boshlash') + '</form>';
   modal('Yangi interview', 'Guruhga biriktirilgan to‘plamdan savollar tanlang.', html, true);
 }
 
@@ -351,7 +382,7 @@ async function importBackup(file) {
   confirmation('Zaxiradan tiklansinmi?', `<p>Faylda <strong>${incoming.groups.length} guruh</strong>, <strong>${incoming.students.length} o‘quvchi</strong>, <strong>${incoming.questions.length} savol</strong> va <strong>${incoming.interviews.length} interview</strong> bor.</p><div class="form-note warning">Mavjud ma’lumotlar almashtiriladi. Kerak bo‘lsa, avval ularning zaxirasini yuklab oling.</div>`, () => {
     if (loadError) { localStorage.setItem(STORAGE_KEY, JSON.stringify(incoming)); store = new Store(localStorage); loadError = null; }
     else store.replace(incoming);
-    questionDraft = null; questionDraftSetId = null; ui.activeQuestionSetId = data().questionSets[0]?.id || null; getQuestionDraft().reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text }) => ({ id, text })));
+    questionDraft = null; questionDraftSetId = null; ui.activeQuestionSetId = data().questionSets[0]?.id || null; getQuestionDraft().reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text, topicId }) => ({ id, text, topicId: topicId || null })));
     closeModal(); navigate('home'); render(); toast('Zaxira muvaffaqiyatli tiklandi.');
   }, 'Ma’lumotlarni tiklash', true);
 }
@@ -365,7 +396,7 @@ function renderInterviewQuestions(setId) {
   const questions = data().questions.filter(q => q.setId === setId);
   const picker = $('.question-picker');
   if (!picker) return;
-  picker.innerHTML = questions.map((q, n) => '<label class="pick-question"><input type="checkbox" name="questionIds" value="' + esc(q.id) + '"><span><small>' + String(n + 1).padStart(2, '0') + ' · 1 BALL</small><span>' + esc(q.text) + '</span></span></label>').join('') || '<p class="empty-picker">Bu to‘plamda hozircha savol yo‘q.</p>';
+  picker.innerHTML = questions.map((q, n) => { const topic = data().questionSets.find(set => set.id === setId)?.topics?.find(item => item.id === q.topicId); return '<label class="pick-question"><input type="checkbox" name="questionIds" value="' + esc(q.id) + '"><span><small>' + String(n + 1).padStart(2, '0') + ' · 1 BALL</small><span>' + esc(q.text) + '</span><small class="question-topic-label ' + (topic ? '' : 'missing') + '">' + (topic ? esc(topic.name) : 'Mavzu biriktirilmagan') + '</small></span></label>'; }).join('') || '<p class="empty-picker">Bu to‘plamda hozircha savol yo‘q.</p>';
   const search = $('#picker-search');
   if (search) search.value = '';
   updateQuestionCount();
@@ -376,15 +407,26 @@ document.addEventListener('submit', event => {
   const fields = new FormData(form); const id = form.dataset.id;
   try {
     switch (form.dataset.form) {
+      case 'teacher-note': {
+        const interviewId = form.dataset.interviewId;
+        const note = String(fields.get('teacherNote') || '').trim();
+        if (note.length > 2000) throw new Error('Izoh 2000 ta belgidan oshmasin.');
+        commit(d => { const participant = d.interviews.find(item => item.id === interviewId)?.participants.find(item => item.id === id); if (!participant) throw new Error('O‘quvchi topilmadi.'); participant.teacherNote = note; }, 'Ustoz izohi saqlandi.'); break;
+      }
       case 'group-question-set': {
         const groupId = form.dataset.id; const setId = fields.get('questionSetId') || null;
         commit(d => { const group = d.groups.find(g => g.id === groupId); if (!group || group.archived) throw new Error('Faol guruh topilmadi.'); if (setId && !d.questionSets.some(set => set.id === setId)) throw new Error('Savol to‘plami topilmadi.'); group.questionSetId = setId; }, setId ? 'Savol to‘plami guruhga biriktirildi.' : 'Guruhdan savol to‘plami olib tashlandi.'); break;
       }
       case 'question-set': {
         const name = cleanText(fields.get('name'), 'To‘plam nomi', 100);
+        const topicNames = String(fields.get('topics') || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean).map((value, index) => cleanText(value, `${index + 1}-mavzu`, 100));
+        if (topicNames.length > 50) throw new Error('Bir to‘plamga 50 tagacha mavzu kiriting.');
+        if (new Set(topicNames.map(value => value.toLocaleLowerCase())).size !== topicNames.length) throw new Error('Mavzu nomlari takrorlanmasin.');
         if (data().questionSets.some(set => set.id !== id && set.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('Bu nomdagi to‘plam allaqachon bor.');
-        if (id) { commit(d => { d.questionSets.find(set => set.id === id).name = name; }, 'To‘plam nomi saqlandi.'); closeModal(); }
-        else { const created = { id: uid(), name }; commit(d => d.questionSets.push(created), 'Savol to‘plami yaratildi.'); ui.activeQuestionSetId = created.id; questionDraft = null; questionDraftSetId = null; closeModal(); render(); }
+        const previous = data().questionSets.find(set => set.id === id);
+        const topics = topicNames.map(topicName => ({ id: previous?.topics?.find(topic => topic.name.toLocaleLowerCase() === topicName.toLocaleLowerCase())?.id || uid(), name: topicName }));
+        if (id) { commit(d => { const set = d.questionSets.find(set => set.id === id); set.name = name; set.topics = topics; const topicIds = new Set(topics.map(topic => topic.id)); d.questions.filter(q => q.setId === id).forEach(q => { if (!topicIds.has(q.topicId)) q.topicId = null; }); }, 'To‘plam va mavzular saqlandi.'); questionDraft = null; questionDraftSetId = null; closeModal(); render(); }
+        else { const created = { id: uid(), name, topics }; commit(d => d.questionSets.push(created), 'Savol to‘plami yaratildi.'); ui.activeQuestionSetId = created.id; questionDraft = null; questionDraftSetId = null; closeModal(); render(); }
         break;
       }
       case 'group': {
@@ -428,7 +470,14 @@ document.addEventListener('click', async event => {
       case 'confirm': if (confirmAction) await confirmAction(); break;
       case 'new-group': groupModal(); break;
       case 'new-question-set': questionSetModal(); break;
-      case 'edit-question-set': questionSetModal(id); break;
+      case 'edit-question-set': if (questionDraft?.dirty) toast('Avval ochiq savol tahrirlarini saqlang.', true); else questionSetModal(id); break;
+      case 'print-student-report': {
+        const interviewId = button.dataset.interviewId;
+        const note = button.closest('.student-topic-report')?.querySelector('[name="teacherNote"]')?.value.trim();
+        const participant = data().interviews.find(item => item.id === interviewId)?.participants.find(item => item.id === id);
+        if (participant && note !== undefined && note !== (participant.teacherNote || '')) commit(d => { d.interviews.find(item => item.id === interviewId).participants.find(item => item.id === id).teacherNote = note; }, 'PDF uchun izoh ham saqlandi.');
+        printStudentReport(interviewId, id); break;
+      }
       case 'select-question-set': {
         const select = () => { ui.activeQuestionSetId = id; ui.questionSearch = ''; questionDraft = null; questionDraftSetId = null; render(); };
         if (id !== ui.activeQuestionSetId && questionDraft?.dirty) confirmation('Qoralamani saqlamadingiz', '<p>To‘plamni almashtirsangiz, saqlanmagan savollar qoralama holida qoladi.</p>', () => { closeModal(); select(); }, 'To‘plamga o‘tish');
@@ -457,10 +506,10 @@ document.addEventListener('click', async event => {
         const draft = getQuestionDraft();
         const emptySaved = draft.rows.find(q => !q.text.trim() && draft.base.some(saved => saved.id === q.id));
         if (emptySaved) { ui.questionSearch = ''; render(); focusQuestion(emptySaved.id); throw new Error('Saqlangan savol matni bo‘sh bo‘lmasin. O‘chirish uchun kartochkadagi savat tugmasini bosing.'); }
-        store.update(d => { const setId = ui.activeQuestionSetId; const saved = draft.prepare(d.questions.filter(q => q.setId === setId).map(({ id, text }) => ({ id, text }))).map(q => ({ ...q, setId })); d.questions = [...d.questions.filter(q => q.setId !== setId), ...saved]; });
-        draft.reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text }) => ({ id, text }))); render(); toast('To‘plamdagi savollar saqlandi.'); break;
+        store.update(d => { const setId = ui.activeQuestionSetId; const saved = draft.prepare(d.questions.filter(q => q.setId === setId).map(({ id, text, topicId }) => ({ id, text, topicId: topicId || null }))).map(q => ({ ...q, setId })); d.questions = [...d.questions.filter(q => q.setId !== setId), ...saved]; });
+        draft.reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text, topicId }) => ({ id, text, topicId: topicId || null }))); render(); toast('To‘plamdagi savollar saqlandi.'); break;
       }
-      case 'reset-questions': confirmation('Saqlangan savollar qayta ochilsinmi?', '<p>Bu oynadagi saqlanmagan o‘zgarishlar bekor qilinadi. Bankdagi oxirgi saqlangan savollar ochiladi.</p>', () => { getQuestionDraft().reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text }) => ({ id, text }))); ui.questionSearch = ''; closeModal(); render(); }, 'Qayta ochish'); break;
+      case 'reset-questions': confirmation('Saqlangan savollar qayta ochilsinmi?', '<p>Bu oynadagi saqlanmagan o‘zgarishlar bekor qilinadi. Bankdagi oxirgi saqlangan savollar ochiladi.</p>', () => { getQuestionDraft().reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text, topicId }) => ({ id, text, topicId: topicId || null }))); ui.questionSearch = ''; closeModal(); render(); }, 'Qayta ochish'); break;
       case 'new-interview': interviewModal(button.dataset.group); break;
       case 'select-all-questions': {
         const checks = [...document.querySelectorAll('input[name="questionIds"]')]; const all = checks.every(c => c.checked);
@@ -521,7 +570,7 @@ document.addEventListener('input', event => {
     const draft = getQuestionDraft();
     const q = draft.rows.find(q => q.id === event.target.dataset.questionId);
     q.text = event.target.value; draft.persist(); updateBuilderStatus();
-    const changed = !draft.base.some(saved => saved.id === q.id && saved.text === q.text.trim());
+    const changed = !draft.base.some(saved => saved.id === q.id && saved.text === q.text.trim() && (saved.topicId || null) === (q.topicId || null));
     const label = $('.editor-card-state', event.target.closest('.question-editor-card'));
     label.textContent = changed ? 'Qoralama' : 'Saqlangan'; label.classList.toggle('unsaved', changed);
   }
@@ -543,6 +592,10 @@ window.addEventListener('beforeunload', event => {
 document.addEventListener('change', async event => {
   if (event.target.id === 'show-archived') { ui.showArchived = event.target.checked; render(); }
   if (event.target.name === 'questionIds') updateQuestionCount();
+  if (event.target.matches('[data-question-topic]')) {
+    const draft = getQuestionDraft(); const question = draft.rows.find(q => q.id === event.target.dataset.questionId);
+    if (question) { question.topicId = event.target.value || null; draft.persist(); updateBuilderStatus(); const card = event.target.closest('.question-editor-card'); const changed = !draft.base.some(saved => saved.id === question.id && saved.text === question.text.trim() && (saved.topicId || null) === question.topicId); const state = $('.editor-card-state', card); state.textContent = changed ? 'Qoralama' : 'Saqlangan'; state.classList.toggle('unsaved', changed); }
+  }
   if (event.target.name === 'questionSetId' && event.target.form?.dataset.form === 'interview') renderInterviewQuestions(event.target.value);
   if (event.target.name === 'groupId' && event.target.form?.dataset.form === 'interview') {
     const group = data().groups.find(g => g.id === event.target.value);
@@ -559,7 +612,7 @@ document.addEventListener('change', async event => {
 window.addEventListener('hashchange', () => { closeModal(); ui.menu = false; ui.review = false; render(); window.scrollTo(0, 0); });
 window.addEventListener('storage', event => {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
-  try { store = new Store(localStorage); loadError = null; if (questionDraft && !questionDraft.dirty) questionDraft.reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text }) => ({ id, text }))); closeModal(); render(); toast('Ma’lumotlar boshqa oynadan yangilandi.'); }
+  try { store = new Store(localStorage); loadError = null; if (questionDraft && !questionDraft.dirty) questionDraft.reset(data().questions.filter(q => q.setId === ui.activeQuestionSetId).map(({ id, text, topicId }) => ({ id, text, topicId: topicId || null }))); closeModal(); render(); toast('Ma’lumotlar boshqa oynadan yangilandi.'); }
   catch (error) { loadError = error; closeModal(); render(); }
 });
 render();

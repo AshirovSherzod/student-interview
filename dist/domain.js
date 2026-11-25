@@ -28,6 +28,18 @@ export function percentage(participant) {
     ((score(participant) / participant.answers.length) * 100).toFixed(1),
   );
 }
+export function topicMastery(interview, participant) {
+  const topics = new Map();
+  interview.questions.forEach((question, index) => {
+    if (!question.topicId || !question.topicName) return;
+    const topic = topics.get(question.topicId) || { id: question.topicId, name: question.topicName, correct: 0, total: 0 };
+    topic.total++;
+    if (participant.answers[index] === true) topic.correct++;
+    topics.set(question.topicId, topic);
+  });
+  const rows = [...topics.values()].map(topic => ({ ...topic, percentage: topic.total ? topic.correct / topic.total * 100 : 0 }));
+  return { topics: rows, mastered: rows.filter(topic => topic.percentage >= 80), needsReview: rows.filter(topic => topic.percentage < 80) };
+}
 export function canComplete(interview) {
   return interview.participants.every((p) =>
     ["done", "absent"].includes(progress(p)),
@@ -44,12 +56,18 @@ function migrateQuestionCollections(data) {
   if (!data || !Array.isArray(data.questions)) return data;
   if (data.questionSets === undefined) data.questionSets = [];
   if (!Array.isArray(data.questionSets)) return data;
+  for (const set of data.questionSets) if (set && set.topics === undefined) set.topics = [];
   if (Array.isArray(data.groups)) for (const group of data.groups) if (group.questionSetId === undefined) group.questionSetId = null;
   const unassigned = data.questions.some(q => q && q.setId === undefined);
   if (unassigned && !data.questionSets.length) data.questionSets.push({ id: uid(), name: 'Umumiy savollar' });
   if (data.questionSets.length) {
     const defaultSetId = data.questionSets[0].id;
-    for (const q of data.questions) if (q && q.setId === undefined) q.setId = defaultSetId;
+    for (const q of data.questions) if (q) { if (q.setId === undefined) q.setId = defaultSetId; if (q.topicId === undefined) q.topicId = null; }
+  }
+  for (const q of data.questions) if (q && q.topicId === undefined) q.topicId = null;
+  for (const interview of Array.isArray(data.interviews) ? data.interviews : []) {
+    for (const question of interview.questions || []) { if (question.topicId === undefined) question.topicId = null; if (question.topicName === undefined) question.topicName = null; }
+    for (const participant of interview.participants || []) if (participant.teacherNote === undefined) participant.teacherNote = '';
   }
   return data;
 }
@@ -69,6 +87,8 @@ export function createInterview(data, { groupId, title, month, questionIds, ques
     throw new Error("Kamida bitta mavjud savolni tanlang.");
   if (questionSetId && (!data.questionSets.some(s => s.id === questionSetId) || questions.some(q => q.setId !== questionSetId)))
     throw new Error("Tanlangan savollar bitta to‘plamdan bo‘lishi kerak.");
+  if (questionSetId && questions.some(q => !q.topicId || !data.questionSets.find(set => set.id === questionSetId)?.topics?.some(topic => topic.id === q.topicId)))
+    throw new Error("Interviewdan oldin tanlangan har bir savolga mavzu biriktiring.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new Error("Interview oyini tanlang.");
   const interview = {
@@ -82,11 +102,12 @@ export function createInterview(data, { groupId, title, month, questionIds, ques
     status: "active",
     createdAt: new Date().toISOString(),
     completedAt: null,
-    questions: questions.map((q) => ({ id: q.id, text: q.text })),
+    questions: questions.map((q) => ({ id: q.id, text: q.text, topicId: q.topicId || null, topicName: data.questionSets.find(set => set.id === questionSetId)?.topics?.find(topic => topic.id === q.topicId)?.name || null })),
     participants: students.map((s) => ({
       id: s.id,
       name: s.name,
       absent: false,
+      teacherNote: '',
       answers: questions.map(() => null),
     })),
     cursor: { studentId: students[0].id, questionIndex: 0 },
@@ -166,7 +187,11 @@ export function validateState(data) {
   ["groups", "students", "questionSets", "questions", "interviews"].forEach((key) =>
     rows(data[key]),
   );
-  if (data.questionSets.some(s => !str(s.name, 100))) fail();
+  if (data.questionSets.some(s => !str(s.name, 100) || !Array.isArray(s.topics))) fail();
+  for (const set of data.questionSets) {
+    rows(set.topics);
+    if (set.topics.some(topic => !str(topic.name, 100))) fail();
+  }
   const setIds = new Set(data.questionSets.map(s => s.id));
   if (data.groups.some((g) => !str(g.name) || !flag(g.archived) || (g.questionSetId !== null && !setIds.has(g.questionSetId)))) fail();
   const groupIds = new Set(data.groups.map((g) => g.id));
@@ -176,7 +201,7 @@ export function validateState(data) {
     )
   )
     fail();
-  if (data.questions.some((q) => !str(q.text, 8000) || !setIds.has(q.setId))) fail();
+  if (data.questions.some((q) => !str(q.text, 8000) || !setIds.has(q.setId) || (q.topicId !== null && !data.questionSets.find(set => set.id === q.setId)?.topics.some(topic => topic.id === q.topicId)))) fail();
   for (const i of data.interviews) {
     if (
       !str(i.groupId) ||
@@ -200,6 +225,7 @@ export function validateState(data) {
     for (const p of i.participants) {
       if (
         !str(p.name) ||
+        (p.teacherNote !== undefined && (typeof p.teacherNote !== 'string' || p.teacherNote.length > 2000)) ||
         !flag(p.absent) ||
         !Array.isArray(p.answers) ||
         p.answers.length !== i.questions.length ||
