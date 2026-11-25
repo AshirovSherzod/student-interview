@@ -6,13 +6,14 @@ const validRows = (rows, allowEmpty) => Array.isArray(rows) && rows.length <= 50
   new Set(rows.map(q => q.id)).size === rows.length;
 
 export class QuestionDraft {
-  constructor(questions, storage) {
+  constructor(questions, storage, draftKey = DRAFT_KEY) {
     this.storage = storage;
+    this.draftKey = draftKey;
     this.base = structuredClone(questions);
     this.rows = structuredClone(questions);
     this.persisted = true;
     try {
-      const saved = JSON.parse(storage?.getItem(DRAFT_KEY) || 'null');
+      const saved = JSON.parse(storage?.getItem(this.draftKey) || 'null');
       if (saved?.version === 1 && validRows(saved.base, false) && validRows(saved.rows, true)) {
         this.base = saved.base;
         this.rows = saved.rows;
@@ -29,7 +30,7 @@ export class QuestionDraft {
   persist() {
     try {
       if (!this.storage) throw new Error('Draft storage unavailable');
-      this.storage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, base: this.base, rows: this.rows }));
+      this.storage.setItem(this.draftKey, JSON.stringify({ version: 1, base: this.base, rows: this.rows }));
       this.persisted = true;
     } catch { this.persisted = false; }
   }

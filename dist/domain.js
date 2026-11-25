@@ -5,6 +5,7 @@ export const emptyState = () => ({
   revision: 0,
   groups: [],
   students: [],
+  questionSets: [],
   questions: [],
   interviews: [],
 });
@@ -39,7 +40,21 @@ export function leaderboard(interview) {
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "uz", { sensitivity: 'base' }));
   return rows.map((row, index) => ({ ...row, rank: index + 1 }));
 }
-export function createInterview(data, { groupId, title, month, questionIds }) {
+function migrateQuestionCollections(data) {
+  if (!data || !Array.isArray(data.questions)) return data;
+  if (data.questionSets === undefined) data.questionSets = [];
+  if (!Array.isArray(data.questionSets)) return data;
+  if (Array.isArray(data.groups)) for (const group of data.groups) if (group.questionSetId === undefined) group.questionSetId = null;
+  const unassigned = data.questions.some(q => q && q.setId === undefined);
+  if (unassigned && !data.questionSets.length) data.questionSets.push({ id: uid(), name: 'Umumiy savollar' });
+  if (data.questionSets.length) {
+    const defaultSetId = data.questionSets[0].id;
+    for (const q of data.questions) if (q && q.setId === undefined) q.setId = defaultSetId;
+  }
+  return data;
+}
+export function createInterview(data, { groupId, title, month, questionIds, questionSetId = null }) {
+  migrateQuestionCollections(data);
   const group = data.groups.find((g) => g.id === groupId && !g.archived);
   if (!group) throw new Error("Faol guruhni tanlang.");
   const students = data.students.filter(
@@ -52,12 +67,16 @@ export function createInterview(data, { groupId, title, month, questionIds }) {
   );
   if (!questions.length || questions.some((q) => !q))
     throw new Error("Kamida bitta mavjud savolni tanlang.");
+  if (questionSetId && (!data.questionSets.some(s => s.id === questionSetId) || questions.some(q => q.setId !== questionSetId)))
+    throw new Error("Tanlangan savollar bitta to‘plamdan bo‘lishi kerak.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new Error("Interview oyini tanlang.");
   const interview = {
     id: uid(),
     groupId,
     groupName: group.name,
+    questionSetId,
+    questionSetName: questionSetId ? data.questionSets.find(s => s.id === questionSetId).name : null,
     title: cleanText(title, "Interview nomi", 150),
     month,
     status: "active",
@@ -134,6 +153,9 @@ export function validateState(data) {
       fail();
     if (new Set(a.map((r) => r.id)).size !== a.length) fail();
   };
+  // Migrate legacy backups in memory so existing questions remain available.
+  migrateQuestionCollections(data);
+  if (record(data) && Array.isArray(data.questions) && data.questionSets !== undefined && !Array.isArray(data.questionSets)) fail();
   if (
     !record(data) ||
     data.schemaVersion !== SCHEMA_VERSION ||
@@ -141,10 +163,12 @@ export function validateState(data) {
     data.revision < 0
   )
     fail();
-  ["groups", "students", "questions", "interviews"].forEach((key) =>
+  ["groups", "students", "questionSets", "questions", "interviews"].forEach((key) =>
     rows(data[key]),
   );
-  if (data.groups.some((g) => !str(g.name) || !flag(g.archived))) fail();
+  if (data.questionSets.some(s => !str(s.name, 100))) fail();
+  const setIds = new Set(data.questionSets.map(s => s.id));
+  if (data.groups.some((g) => !str(g.name) || !flag(g.archived) || (g.questionSetId !== null && !setIds.has(g.questionSetId)))) fail();
   const groupIds = new Set(data.groups.map((g) => g.id));
   if (
     data.students.some(
@@ -152,7 +176,7 @@ export function validateState(data) {
     )
   )
     fail();
-  if (data.questions.some((q) => !str(q.text, 8000))) fail();
+  if (data.questions.some((q) => !str(q.text, 8000) || !setIds.has(q.setId))) fail();
   for (const i of data.interviews) {
     if (
       !str(i.groupId) ||
