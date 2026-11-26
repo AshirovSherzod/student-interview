@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, createInterview, setAnswer, setAbsent, finishInterview, score, percentage, leaderboard, canComplete, validateState } from '../dist/domain.js';
+import { emptyState, createInterview, setAnswer, setAbsent, finishInterview, score, percentage, leaderboard, canComplete, validateState } from '../src/domain.ts';
 
 export function fixture() {
   const d = emptyState();

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { emptyState, createInterview, setAnswer, finishInterview } from '../../dist/domain.js';
+import { emptyState, createInterview, setAnswer, finishInterview } from '../../src/domain.ts';
 
 const key = 'suhbat.data.v1';
 function completed(scores) {

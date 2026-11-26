@@ -4,13 +4,14 @@ O‘zbek tilidagi, o‘qituvchi boshqaradigan oylik dasturlash interviewlari pla
 
 ## Ishga tushirish
 
-Node.js 22 yoki yangiroq versiyada:
+Node.js 22.16 yoki yangiroq versiyada:
 
 ```sh
-npm start
+npm ci
+npm run dev
 ```
 
-Brauzerda `http://127.0.0.1:4173` manzilini oching. Ilovani ishlatish uchun paket o‘rnatish yoki build kerak emas; statik fayllar `dist/` ichida. `PORT` orqali boshqa port tanlash mumkin. Saqlangan ma’lumotni qayta ochish uchun bir xil brauzer va manzildan foydalaning.
+Brauzerda `http://127.0.0.1:4173` manzilini oching. React va TypeScript manba fayllari `src/` ichida. `npm run build` turlarni tekshiradi va ChatGPT Sites uchun statik fayllarni `dist/` papkasiga yig‘adi. Yig‘ilgan versiyani `node server.mjs` bilan ochish mumkin. Avvalgi yozuvlarni ko‘rish uchun o‘sha brauzer va sayt manzilidan foydalaning.
 
 ## Ma’lumotlar
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Store, STORAGE_KEY } from '../dist/store.js';
-import { emptyState, createInterview, setAnswer } from '../dist/domain.js';
+import { Store, STORAGE_KEY } from '../src/store.ts';
+import { emptyState, createInterview, setAnswer } from '../src/domain.ts';
 
 function memoryStorage(initial = null) {
   let raw = initial;

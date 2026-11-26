@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { emptyState, createInterview, setAnswer, finishInterview } from '../../dist/domain.js';
+import { emptyState, createInterview, setAnswer, finishInterview } from '../../src/domain.ts';
 
 const key = 'suhbat.data.v1';
 const fixture = () => {
@@ -25,9 +25,14 @@ test('Teacher can create records, grade, resume, correct, finish and present the
   await page.locator('dialog button[type="submit"]').click();
   await expect(page.locator('.student-row')).toHaveCount(3);
   await page.locator('.sidebar a[href="#questions"]').click();
+  await page.locator('[data-action=new-question-set]').first().click();
+  await page.locator('dialog [name=name]').fill('JavaScript');
+  await page.locator('dialog [name=topics]').fill('Asoslar');
+  await page.locator('dialog button[type=submit]').click();
   await page.locator('.question-editor-input').first().fill('let va const o‘rtasidagi farq nima?');
   await page.getByRole('button', { name: 'Yana savol qo‘shish', exact: true }).click();
   await page.locator('.question-editor-input').last().fill('Array nima?');
+  for (const select of await page.locator('[data-question-topic]').all()) await select.selectOption({ label: 'Asoslar' });
   await page.getByRole('button', { name: 'Barchasini saqlash', exact: true }).click();
   await page.locator('.sidebar a[href="#interviews"]').click();
   await page.getByRole('button', { name: 'Yangi interview', exact: true }).click();
@@ -146,7 +151,7 @@ test('Final results are read-only and all-absent interviews have no ranked rows'
 });
 
 test('Twenty questions can be composed, duplicated and saved together without opening a modal', async ({ page }) => {
-  const d = fixture(); d.questions = []; await seed(page, d); await page.goto('/#questions');
+  const d = fixture(); d.questions = []; d.questionSets = [{ id: 'js', name: 'JavaScript', topics: [] }]; await seed(page, d); await page.goto('/#questions');
   for (let n = 1; n <= 20; n++) {
     await page.locator('.question-editor-input').last().fill(`${n}-savol: JavaScript misolini tushuntiring.`);
     if (n < 20) await page.locator('.question-editor-input').last().press('Control+Enter');
